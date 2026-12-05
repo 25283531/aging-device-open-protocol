@@ -2,7 +2,7 @@
 """AJP1 wire-spec v0.4.4 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
-        python3 tools/verify_vectors.py   # exit 0 = V1-V7 reproduce byte-for-byte
+        python3 tools/verify_vectors.py   # exit 0 = V1-V10 reproduce byte-for-byte
 
 This is the mechanical freeze check proposed in the DeepSeek v0.4.1 review:
 reviewers run this script instead of eyeballing hex. It recomputes every
@@ -16,7 +16,10 @@ Changes vs v0.4.3 (v4 script):
   M2 signature, M3/M4). The 100B reading was ambiguous text, not a vector bug.
 - ACK gains 2B peer_epoch (V2 recomputed; fixed part 10->12B, pending_cmd
   205->203B direct / 171->169B relayed).
-- Literal assertions for EVERY published value (V1-V7) + negative tests.
+- Literal assertions for EVERY published value (V1-V10) + negative tests.
+- v0.4.5 (DeepSeek P1-5): expected values are ALSO extracted from the wire spec
+  .md itself (regex over sections 15.2/15.4-15.7/15.9-15.11); computed == extracted
+  is asserted, so editing a published hex in the doc breaks this run.
 Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """
 import hashlib, hmac as hmac_mod, sys
@@ -158,6 +161,48 @@ def session_key(direction, boot, epoch=0):
     return hkdf(DEV_KEY, SALT, info, 16), info
 
 
+# ---------- v0.4.5 (DeepSeek P1-5): extract published values from the spec .md ----------
+# The script must fail if a published hex in the doc is edited. Resolve the wire
+# spec (newest wire/ajp1-wire-v*.md next to this script), slice sections 15.x,
+# and regex-extract the published hex strings. Every extraction below is later
+# asserted against the independently computed value.
+import os, glob, re
+def _doc_path():
+    here = os.path.dirname(os.path.abspath(__file__))
+    for base in (os.path.join(here, ".."), os.getcwd()):
+        cands = glob.glob(os.path.join(base, "wire", "ajp1-wire-v*.md"))
+        if cands:
+            def ver(p):
+                m = re.search(r"v(\d+)\.(\d+)\.(\d+)\.md$", p)
+                return tuple(map(int, m.groups())) if m else (0, 0, 0)
+            return max(cands, key=ver)
+    raise SystemExit("wire spec .md not found (looked in wire/ next to tools/ and cwd)")
+_DOC = open(_doc_path(), encoding="utf-8").read()
+def _sec(n):
+    start = _DOC.find(f"### 15.{n} ")
+    assert start >= 0, f"section 15.{n} not found in spec"
+    nxt = _DOC.find("### 15.", start + 1)
+    return _DOC[start:] if nxt < 0 else _DOC[start:nxt]
+def _grab(section, pat):
+    m = re.search(pat, section)
+    assert m, f"pattern {pat!r} not found in spec section"
+    return m.group(1)
+DOC = {
+  "V2_FRAME":  _grab(_sec(2),  r"full frame: ([0-9A-F]+)"),
+  "V4_TH":     _grab(_sec(4),  r"transcript hash: ([0-9A-F]{64})"),
+  "V5_OUTER":  _grab(_sec(5),  r"outer frame  : ([0-9A-F]+)"),
+  "V6_TH":     _grab(_sec(6),  r"transcript hash: ([0-9A-F]{64})"),
+  "V6_W0":     _grab(_sec(6),  r"w0\s+: ([0-9A-F]{64})"),
+  "V7_REQ":    _grab(_sec(7),  r"req frame \(85B\): ([0-9A-F]+)"),
+  "V7_REP":    _grab(_sec(7),  r"rep frame \(66B\): ([0-9A-F]+)"),
+  "V8_ACK":    _grab(_sec(9),  r"ACK \(peer_epoch=0, 46B\): ([0-9A-F]+)"),
+  "V8_RESEND": _grab(_sec(9),  r"resend \(66B\): ([0-9A-F]+)"),
+  "V9_FRAME":  _grab(_sec(10), r"ACK frame \(98B\): ([0-9A-F]+)"),
+  "V10_INNER": _grab(_sec(11), r"inner frame \(46B\): ([0-9A-F]+)"),
+  "V10_OUTER": _grab(_sec(11), r"outer frame \(80B\): ([0-9A-F]+)"),
+}
+print(f"spec doc: {_doc_path()} (extracted {len(DOC)} published values)")
+
 # ---------- Vector 1 (unchanged) ----------
 cbor_fall = cbor2.dumps({0: 0, 1: 3, 2: {0: 0, 1: 92}, 3: 3}, canonical=True)
 assert cbor_fall.hex().upper() == "A40000010302A2000001185C0303"
@@ -181,6 +226,7 @@ print("V2 frame  :", V2_FRAME, f"({len(h2 + ct2 + tag2)}B)")
 print("V2 OK (peer_epoch, fixed part 12B)")
 # v0.4.4 literal assertion (DeepSeek P0-1): published V2 frame, 46B
 assert V2_FRAME == "4A141601246F28ABCDEF00070000002A000CE19FFF4A3ECE36168BAD33C3E0922828EE7BEADEF1479EC51BD45BBD"
+assert V2_FRAME == DOC["V2_FRAME"]  # doc extraction (P1-5)
 assert V2_FRAME != "4A141601246F28ABCDEF00070000002A000AE19FFF4A3ECE36168BADBEFABA7E6312926621759D28C9713935"  # v0.4.3 10B ACK must NOT match
 
 # ---------- Vector 3 (v0.4.3: cert 120B with not_before; beacon 205B, len=123) ----------
@@ -308,6 +354,7 @@ assert hx(m4_frame) == "4A121001246F28ABCDEF0000000000010029052216CAB3EBC80D911F
 # reproduce the published TH -- this pins the v0.4.4 101B decision.
 TH_100B = hashlib.sha256(PREFIX + lp(m1_frame) + lp(m1b_frame) + lp(m2_hdr + m2_fields) + lp(m2b_frame)).digest()
 assert TH_100B != TH, "100B M2 segment must not reproduce published TH"
+assert hx(TH) == DOC["V4_TH"]  # doc extraction (P1-5)
 print("V4 literals + negative test OK")
 
 # ---------- Vector 5 (unchanged) ----------
@@ -318,10 +365,15 @@ RELAY_NODE = bytes.fromhex("246F28ABCD01")
 rinfo = b"AJP1" + bytes([0x01]) + HOME + HUB_NODE + RELAY_NODE + bytes([0x00]) + (5).to_bytes(2, "big") + (0).to_bytes(2, "big")
 rk = hkdf(RELAY_KEY, SALT, rinfo, 16)
 inner = h1 + ct1 + tag1
-oh = hdr(0x16, 0x0E, RELAY_NODE, 5, 77, len(inner))
+# v0.4.5: outer flags 0x0E -> 0x06. The frozen flags table (section 2, Relay row)
+# says bit3=0 (outer frames never request ACK); v0.4.1-v0.4.4 copied the inner
+# Data frame's flags (0x0E) onto the outer frame. Inner frame, key, Nonce
+# unchanged; ciphertext identical, tag changes with the AAD.
+oh = hdr(0x16, 0x06, RELAY_NODE, 5, 77, len(inner))
 oct_, otag = aead_enc(rk, RELAY_NODE + (5).to_bytes(2, "big") + (77).to_bytes(4, "big"), oh, inner)
-assert (oh + oct_ + otag).hex().upper() == "4A160E01246F28ABCD0100050000004D003087FD7F9D4862F37CED97E789235450A962623649837402C70C8190ED0C7AF3D5C702B05E495E14F547E814EE779EB84A0B1DABA76C00C980A1061DE38449CB1B"
-print("V5 OK (unchanged)")
+assert (oh + oct_ + otag).hex().upper() == "4A160601246F28ABCD0100050000004D003087FD7F9D4862F37CED97E789235450A962623649837402C70C8190ED0C7AF3D5C702B05E495E14F547E814EE779EB84AE852EE8FE1B0D8DE136F79779A1800DE"
+assert (oh + oct_ + otag).hex().upper() == DOC["V5_OUTER"]  # doc extraction (P1-5)
+print("V5 OK (outer flags fixed 0x0E -> 0x06)")
 
 # ---------- Vector 6 (L2 SPAKE2+, password 1234) ----------
 PW, IDP, IDV, CTX = b"1234", DEV_MAC, HUB_NODE, b"AJP1-SPAKE2-V1"
@@ -417,9 +469,12 @@ assert rw["k_shared"] != S6
 # negative test: the OLD 133B M2-segment reading must NOT reproduce TH6.
 TH6_133B = hashlib.sha256(PREFIX6 + lp(m1b6_frame) + lp(m2h6 + m2f6)).digest()
 assert TH6_133B != TH6, "133B M2 segment must not reproduce published TH6"
+assert hx(TH6) == DOC["V6_TH"]  # doc extraction (P1-5)
+assert w0.to_bytes(32, "big").hex().upper() == DOC["V6_W0"]  # doc extraction (P1-5): mod n, not mod p
 print("V6 literals + negative test OK")
 
 # ---------- Vector 7 (new in v0.4.3): Rekey command 0x45, epoch 0 -> 1 ----------
+# Two-phase state machine vectors (loss / Class B): see Vectors 8/9.
 # Fixed inputs: same DeviceKey/home/nodes as V1; epoch_new=1; fixed nonce.
 EPOCH_NEW = 1
 RK_NONCE = bytes.fromhex("000102030405060708090A0B0C0D0E0F")
@@ -483,9 +538,82 @@ assert hx(rk_req_cbor) == "A4000001184502A3181A01181B50000102030405060708090A0B0
 assert hx(rk_rep_cbor) == "A4000001184502A2181A01181C503E47F521169A2C6FC569967401DB7BF00300"
 assert hx(rk_req_frame) == "4A131001246F28ABCDEF0007000000640033BE08F1AEE0107AE14FCE7C3D4A2E3F2506E4D72C20B74886590A6D731620B960F7CFFD4DD7D28947AF3C4FB0AEDAFA641985FEA7DDC91545405CEF6E45ABDA7F9C46D8"
 assert hx(rk_rep_frame) == "4A130001246F28ABCDEF0003000000000020A4D2103460B1838664EF0ED62395A1CDED4259CE1008740CBFFC870853211A9011B4724A26F728798AD2BCC5B955820B"
+assert hx(rk_req_frame) == DOC["V7_REQ"]  # doc extraction (P1-5)
+assert hx(rk_rep_frame) == DOC["V7_REP"]  # doc extraction (P1-5)
 # negative test: HMAC with a wrong epoch must NOT match the published HMAC.
 assert hmac_mod.new(k_down_old, b"rk" + (2).to_bytes(2, "big") + RK_NONCE, hashlib.sha256).digest()[:16] != rk_hmac_req
 print("V7 literals + negative test OK")
+
+# ---------- Vector 8 (new in v0.4.5): Rekey loss self-healing (reuse V7 inputs) ----------
+# Scenario: the V7 reply frame is lost on the air; the hub still thinks epoch 0.
+k_up_old, _ = session_key(0, 3, epoch=0)
+# step 1: hub ACK, peer_epoch=0, old SessionKey_Down, hub_seq=101
+ack8 = bytes.fromhex("000000000003000000000000")  # ack_seq=0, ack_boot=3, RECEIVED, err=0, peer_epoch=0, ch=0, len=0
+assert len(ack8) == 12
+h8 = hdr(0x14, 0x16, DEV_NODE, 7, 101, len(ack8))
+ct8, tag8 = aead_enc(k_down_old, DEV_NODE + (7).to_bytes(2, "big") + (101).to_bytes(4, "big"), h8, ack8)
+f8 = h8 + ct8 + tag8
+# device decrypts with OLD down key (must succeed), NOT with new down key
+assert aead_dec(k_down_old, DEV_NODE + (7).to_bytes(2, "big") + (101).to_bytes(4, "big"), h8, ct8, tag8) == ack8
+try:
+    aead_dec(k_down_new, DEV_NODE + (7).to_bytes(2, "big") + (101).to_bytes(4, "big"), h8, ct8, tag8)
+    raise AssertionError("new key must not decrypt V8 ACK")
+except Exception as e:
+    assert "InvalidTag" in type(e).__name__ or "tag" in str(e).lower()
+assert hx(f8) == "4A141601246F28ABCDEF000700000065000C0B24F3CCE028A5CC3A35615E70713822DA5DFCDCDF1B9D6BB96DD164"
+assert hx(f8) == DOC["V8_ACK"]  # doc extraction (P1-5)
+# step 2: device re-sends the SAME reply CBOR with OLD SessionKey_Up, seq=101 (old counter space)
+h8r = hdr(0x13, 0x00, DEV_NODE, 3, 101, len(rk_rep_cbor))
+ct8r, tag8r = aead_enc(k_up_old, DEV_NODE + (3).to_bytes(2, "big") + (101).to_bytes(4, "big"), h8r, rk_rep_cbor)
+f8r = h8r + ct8r + tag8r
+# step 3: hub trial-decrypts NEW epoch first (must fail), then OLD (must succeed); HMAC converges
+try:
+    aead_dec(k_up_new, DEV_NODE + (3).to_bytes(2, "big") + (101).to_bytes(4, "big"), h8r, ct8r, tag8r)
+    raise AssertionError("new key must not decrypt V8 resend (it is old-key)")
+except Exception as e:
+    assert "InvalidTag" in type(e).__name__ or "tag" in str(e).lower()
+assert aead_dec(k_up_old, DEV_NODE + (3).to_bytes(2, "big") + (101).to_bytes(4, "big"), h8r, ct8r, tag8r) == rk_rep_cbor
+assert hmac_mod.new(k_up_new, b"rk-ok" + EPOCH_NEW.to_bytes(2, "big") + RK_NONCE, hashlib.sha256).digest()[:16] == rk_hmac_rep
+assert hx(f8r) == "4A130001246F28ABCDEF00030000006500209AB4C4C1C9AE0697519358E17CCFDDEE1B63451C56A4810D067140C2D7582C2B223A32720AF38B09B9D66733D8E6C7AD"
+assert hx(f8r) == DOC["V8_RESEND"]  # doc extraction (P1-5)
+print("V8 OK (Rekey loss self-healing: ACK peer_epoch=0 -> resend seq=101, old key)")
+
+# ---------- Vector 9 (new in v0.4.5): Class B pending_cmd 0x45 (98B) ----------
+ack9 = bytes.fromhex("000000000003000000000000") + bytes([len(rk_req_cbor)]) + rk_req_cbor
+assert len(ack9) == 12 + 1 + 51
+h9 = hdr(0x14, 0x16, DEV_NODE, 7, 102, len(ack9))
+ct9, tag9 = aead_enc(k_down_old, DEV_NODE + (7).to_bytes(2, "big") + (102).to_bytes(4, "big"), h9, ack9)
+f9 = h9 + ct9 + tag9
+assert len(f9) == 18 + 12 + 1 + 51 + 16 == 98
+pt9 = aead_dec(k_down_old, DEV_NODE + (7).to_bytes(2, "big") + (102).to_bytes(4, "big"), h9, ct9, tag9)
+assert pt9 == ack9 and pt9[12] == 51 and pt9[13:] == rk_req_cbor
+assert hx(f9) == "4A141601246F28ABCDEF0007000000660040EA4EDC5E45B09A24EDF2816FB42CFE9F6FE6754EFC1564E89AF3BD2FD8195940C5A6D7CF24424E1BE0E58815564240F2C53CAA3F73EB669DC730A81CC83287B4B0699BDE41B920F0CB619B18911AB18C"
+assert hx(f9) == DOC["V9_FRAME"]  # doc extraction (P1-5)
+print("V9 OK (Class B pending_cmd 0x45, 98B, cmd == V7 req CBOR)")
+
+# ---------- Vector 10 (new in v0.4.5): downlink Relay (hub counters) ----------
+# Inner ACK = V2 ACK with flags.bit6=1 (0x56): the hub sets bit6 on relayed
+# downlink inner frames (section 11). DeepSeek's literal "byte-identical to V2"
+# conflicts with that rule; the spec wins: only the flags byte differs (ct
+# prefix identical, tag differs with the AAD).
+h2r = hdr(0x14, 0x56, DEV_NODE, 7, 42, len(ack))
+ct2r, tag2r = aead_enc(k_down, DEV_NODE + (7).to_bytes(2, "big") + (42).to_bytes(4, "big"), h2r, ack)
+inner10 = h2r + ct2r + tag2r
+assert inner10[2] == 0x56 and ct2r == ct2  # same key+nonce+plaintext -> same ct
+assert hx(inner10) == "4A145601246F28ABCDEF00070000002A000CE19FFF4A3ECE36168BAD33C3FF1A0A8D280AACDAD0C493B7A62B4968"
+assert hx(inner10) == DOC["V10_INNER"]  # doc extraction (P1-5)
+# Outer: relay SessionKey_Down, Nonce = relay_node || hub_boot || hub_seq
+rinfo10 = b"AJP1" + bytes([0x01]) + HOME + HUB_NODE + RELAY_NODE + bytes([0x01]) + (7).to_bytes(2, "big") + (0).to_bytes(2, "big")
+rk10 = hkdf(RELAY_KEY, SALT, rinfo10, 16)
+oh10 = hdr(0x16, 0x16, RELAY_NODE, 7, 103, len(inner10))
+oct10, otag10 = aead_enc(rk10, RELAY_NODE + (7).to_bytes(2, "big") + (103).to_bytes(4, "big"), oh10, inner10)
+f10 = oh10 + oct10 + otag10
+assert len(f10) == 18 + 46 + 16 == 80
+assert aead_dec(rk10, RELAY_NODE + (7).to_bytes(2, "big") + (103).to_bytes(4, "big"), oh10, oct10, otag10) == inner10
+assert aead_dec(k_down, DEV_NODE + (7).to_bytes(2, "big") + (42).to_bytes(4, "big"), h2r, ct2r, tag2r) == ack
+assert hx(f10) == "4A161601246F28ABCD01000700000067002EE30D57CD2057BEDC44BEBC8352B1E9E208CC0327BCE885B12510D96BA7C9E620482807054C2DAAD84A6BCDBB514FAE616CDAB6E8ADA09A886694C2C4ED83"
+assert hx(f10) == DOC["V10_OUTER"]  # doc extraction (P1-5)
+print("V10 OK (downlink Relay: hub_boot/hub_seq outer, inner ACK bit6=1)")
 
 # ---------- CBOR examples: all 29 events + Discover ----------
 def ex(obj):
@@ -533,4 +661,5 @@ for name, ev, level, data in EVENTS:
     print(f"{name:15s} ev={ev:2d}  {ex(obj)}  ({len(cbor2.dumps(obj, canonical=True))}B)")
 disc = {0: 0, 1: "RD-01", 2: 102, 3: {0: True, 1: True, 2: False, 3: True, 4: 1}}
 print("Discover radar:", ex(disc), f"({len(cbor2.dumps(disc, canonical=True))}B)")
-print("\nALL V1-V7 LITERAL ASSERTIONS PASSED (spec bytes are pinned; flip any published byte and this run fails)")
+print("\nALL V1-V10 LITERAL ASSERTIONS PASSED (spec bytes are pinned; flip any published byte and this run fails)")
+print("DOC EXTRACTION OK: computed values match the .md text (edit the doc and this run fails)")
