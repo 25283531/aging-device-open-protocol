@@ -33,6 +33,15 @@ https://ghproxy.net/https://raw.githubusercontent.com/25283531/aging-device-open
 
 把 `wire/ajp1-wire-v0.4.5.md` 换成 `protocol/ajp1-main-v0.3.6.md`、`tools/verify_vectors.py` 即得另两份。
 
+**如果对方只能取 CDN、取不到 raw，也可以直接把本文当“一份文件”取走**（省得给三个链接）：
+
+```
+https://gcore.jsdelivr.net/gh/25283531/aging-device-open-protocol@0e9ead6/reviews/ajp1-v0.4.5-delta-pack.md
+https://cdn.jsdelivr.net/gh/25283531/aging-device-open-protocol@0e9ead6/reviews/ajp1-v0.4.5-delta-pack.md
+```
+
+（本文自身不含源码全文，只含 δ 相关段落；需要全量请用上面三条。）
+
 **三条注意，都会让你误判“文件被改坏了”**：
 
 1. **用 `@<commit>` 而不是 `@master`**。CDN 对 `@master` 有缓存（最长 12 小时），会读到旧版；固定提交号可完全避免。
