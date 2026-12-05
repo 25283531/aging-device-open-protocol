@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AJP1 wire-spec v0.4.3 test vectors — independent reproduction.
+"""AJP1 wire-spec v0.4.4 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V7 reproduce byte-for-byte
@@ -7,14 +7,17 @@ Usage:  pip install cbor2 cryptography
 This is the mechanical freeze check proposed in the DeepSeek v0.4.1 review:
 reviewers run this script instead of eyeballing hex. It recomputes every
 vector from the fixed inputs and asserts the spec's published values.
+Every published value has a LITERAL assertion below: flipping any published
+byte in the spec must fail this run (DeepSeek v0.4.3 P0-1).
 
-Changes vs v0.4.2 (v3 script):
-- Certificate gains not_before(4B) after expiry: cert 116B -> 120B;
-  V3 beacon total 201B -> 205B, len 119 -> 123; V4 M1b/M2b certs 120B.
-- M2 fields gain accepted_level(1B) after schema_version: V4 M2 len
-  146 -> 147; V6 M2 len 179 -> 180. Transcript/TH/downstream recomputed.
-- Vector 7 (new): Rekey command 0x45, epoch 0 -> 1, with HMAC16 both ways.
-Vectors 1, 2, 5 are unchanged from v0.4.2 and are re-verified here.
+Changes vs v0.4.3 (v4 script):
+- M2 transcript segment now INCLUDES the subtype byte 0x02 (V4: 100->101B,
+  V6: 133->134B); V4/V6 fully recomputed (TH, K_HS, FK, Finished, DeviceKey,
+  M2 signature, M3/M4). The 100B reading was ambiguous text, not a vector bug.
+- ACK gains 2B peer_epoch (V2 recomputed; fixed part 10->12B, pending_cmd
+  205->203B direct / 171->169B relayed).
+- Literal assertions for EVERY published value (V1-V7) + negative tests.
+Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """
 import hashlib, hmac as hmac_mod, sys
 import cbor2
@@ -166,11 +169,19 @@ print("V1 OK (unchanged)")
 
 # ---------- Vector 2 (unchanged) ----------
 k_down, _ = session_key(1, 7)
-ack = bytes.fromhex("00000080000301000000")
+# v0.4.4: ACK fixed part 12B (was 10B): ack_seq(4) + ack_boot(2) + delivery_status(1)
+# + error_code(1) + peer_epoch(2, NEW: hub's view of the device epoch) + new_channel(1)
+# + pending_cmd_len(1). peer_epoch=0 here (device at epoch 0).
+ack = bytes.fromhex("000000800003010000000000")
+assert len(ack) == 12
 h2 = hdr(0x14, 0x16, DEV_NODE, 7, 42, len(ack))
 ct2, tag2 = aead_enc(k_down, DEV_NODE + (7).to_bytes(2, "big") + (42).to_bytes(4, "big"), h2, ack)
-assert (h2 + ct2 + tag2).hex().upper() == "4A141601246F28ABCDEF00070000002A000AE19FFF4A3ECE36168BADBEFABA7E6312926621759D28C9713935"
-print("V2 OK (unchanged)")
+V2_FRAME = (h2 + ct2 + tag2).hex().upper()
+print("V2 frame  :", V2_FRAME, f"({len(h2 + ct2 + tag2)}B)")
+print("V2 OK (peer_epoch, fixed part 12B)")
+# v0.4.4 literal assertion (DeepSeek P0-1): published V2 frame, 46B
+assert V2_FRAME == "4A141601246F28ABCDEF00070000002A000CE19FFF4A3ECE36168BAD33C3E0922828EE7BEADEF1479EC51BD45BBD"
+assert V2_FRAME != "4A141601246F28ABCDEF00070000002A000AE19FFF4A3ECE36168BADBEFABA7E6312926621759D28C9713935"  # v0.4.3 10B ACK must NOT match
 
 # ---------- Vector 3 (v0.4.3: cert 120B with not_before; beacon 205B, len=123) ----------
 ca_priv = Ed25519PrivateKey.from_private_bytes(bytes([0x44]) * 32)
@@ -190,6 +201,10 @@ print("  cert (120B):", hx(hub_cert))
 print("  header     :", hx(b3_hdr))
 print("  signature  :", hx(b3_sig))
 print("  beacon total:", len(b3_frame), "bytes")
+# v0.4.4 literal assertions: full cert, full beacon frame, signature
+assert hx(hub_cert) == "43430129ACBAE141BCCAF0B22E1A94D34D0BC7361E526D0BFE12C89794BC9322966DD70600000001000000000000000170000000000000000EFB73AF0F773EF552F0916C78C469408D9C2B9F756DF0781E4B63AE43A722FDD760310EEE27209C077BE98EEBCC98278B741F7517C82C9F445B561E6C36F105"
+assert hx(b3_sig) == "0CB8EB6E08A3FD881881D115EDB014F7D824F3843DF6A4B2A59B77E9992B6FE630BB269A83566A6B1758AAA16FF50B4550FE85DCCECDEE6E0FA385507519940A"
+assert hx(b3_frame) == "4A100001246F28ABCDF00007000003E8007B06000743430129ACBAE141BCCAF0B22E1A94D34D0BC7361E526D0BFE12C89794BC9322966DD70600000001000000000000000170000000000000000EFB73AF0F773EF552F0916C78C469408D9C2B9F756DF0781E4B63AE43A722FDD760310EEE27209C077BE98EEBCC98278B741F7517C82C9F445B561E6C36F1050CB8EB6E08A3FD881881D115EDB014F7D824F3843DF6A4B2A59B77E9992B6FE630BB269A83566A6B1758AAA16FF50B4550FE85DCCECDEE6E0FA385507519940A"
 
 # ---------- Vector 4 (L1, NEW transcript + subtype + schema byte) ----------
 dev_x_priv = X25519PrivateKey.from_private_bytes(bytes([0x11]) * 32)
@@ -218,7 +233,7 @@ assert hub_priv.public_key().public_bytes_raw() == hub_cert[3:35], "M2 pubkey mu
 # canonical transcript prefix
 PREFIX = b"AJP1" + bytes([0x01, 0x01, 0x01]) + DEV_MAC + HUB_NODE  # version, suite 0x01, level 1
 assert len(PREFIX) == 19
-sig_input = hashlib.sha256(PREFIX + lp(m1_frame) + lp(m1b_frame) + lp(m2_hdr + m2_fields)).digest()
+sig_input = hashlib.sha256(PREFIX + lp(m1_frame) + lp(m1b_frame) + lp(m2_hdr + bytes([0x02]) + m2_fields)).digest()  # v0.4.4: M2 segment 101B, subtype included
 hub_sig = hub_priv.sign(sig_input)
 m2_pay = bytes([0x02]) + m2_fields + hub_sig
 m2_frame = m2_hdr + m2_pay
@@ -227,7 +242,7 @@ m2b_pay = bytes([0x03]) + hub_cert
 m2b_hdr = hdr(0x12, 0x10, DEV_MAC, 7, 1, len(m2b_pay))
 m2b_frame = m2b_hdr + m2b_pay
 # transcript
-TRANSCRIPT = PREFIX + lp(m1_frame) + lp(m1b_frame) + lp(m2_hdr + m2_fields) + lp(m2b_frame)
+TRANSCRIPT = PREFIX + lp(m1_frame) + lp(m1b_frame) + lp(m2_hdr + bytes([0x02]) + m2_fields) + lp(m2b_frame)  # v0.4.4: 474B
 TH = hashlib.sha256(TRANSCRIPT).digest()
 K_HS = hkdf(S, b"AJP1-HS-V1", b"hs" + TH, 16)
 FK_DEV = hkdf(S, b"AJP1-HS-V1", b"fk-dev" + TH, 16)
@@ -253,7 +268,8 @@ m4_ct, m4_tag = aead_enc(K_HS, DEV_MAC + (0).to_bytes(2, "big") + (1).to_bytes(4
 m4_frame = m4_hdr + bytes([0x05]) + m4_ct + m4_tag
 pt4 = aead_dec(K_HS, DEV_MAC + (0).to_bytes(2, "big") + (1).to_bytes(4, "big"), m4_hdr + bytes([0x05]), m4_ct, m4_tag)
 assert pt4 == m4_pt
-print("V4 OK (new transcript/subtype/schema)")
+print("V4 OK (M2 segment 101B, transcript 474B)")
+print("  Transcript len:", len(TRANSCRIPT))
 print("  S          :", hx(S))
 print("  PREFIX     :", hx(PREFIX))
 print("  M1 frame   :", hx(m1_frame))
@@ -274,6 +290,25 @@ print("  M3 ct      :", hx(m3_ct))
 print("  M3 tag     :", hx(m3_tag))
 print("  M4 ct      :", hx(m4_ct))
 print("  M4 tag     :", hx(m4_tag))
+
+# v0.4.4 literal assertions (DeepSeek P0-1): every published V4 value
+assert hx(TRANSCRIPT) == "414A5031010101246F28ABCDEF246F28ABCDF000444A120001246F28ABCDEF0003000000000032007B4E909BBE7FFE44C465A220037D608EE35897D31EF972F07F74892CB0F73F13AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA01008B4A120001246F28ABCDEF000300000001007901434301C6822637C7D310EC57627BE00BA259D253749F4AAF644470CFFBE53A35F732420000000001000000000000000170000000000000006671C4CC635D908E8F34F8C48282446E7AD26C273A452D2A1F4DCE93FA1FF3A287AAF2C918AD5F3A5BE4B5C14CDFCF7C2F5E7DF90B45E627A8CD59C4DF4F160F00654A121001246F28ABCDEF0007000000000093020FAA684ED28867B97F4A6A2DEE5DF8CE974E76B7018E3F22A1C4CF2678570F20BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB29ACBAE141BCCAF0B22E1A94D34D0BC7361E526D0BFE12C89794BC9322966DD70101008B4A121001246F28ABCDEF00070000000100790343430129ACBAE141BCCAF0B22E1A94D34D0BC7361E526D0BFE12C89794BC9322966DD70600000001000000000000000170000000000000000EFB73AF0F773EF552F0916C78C469408D9C2B9F756DF0781E4B63AE43A722FDD760310EEE27209C077BE98EEBCC98278B741F7517C82C9F445B561E6C36F105"
+assert len(TRANSCRIPT) == 474
+assert hx(TH) == "732D03BEF84E51212E8DB6CCB9367519928D6AA24FACEA6E63D893BA86E256D2"
+assert hx(K_HS) == "4B224A0D2FB3DEF788C4090EB5238359"
+assert hx(FK_DEV) == "3736250D2AAD19B98ED739ECDDCD2791"
+assert hx(FK_HUB) == "7E99D4E71AA9D4B5755F5E2D466CA336"
+assert hx(FIN_DEV) == "B2E37F403A9A071EE0B280D38AEF0520"
+assert hx(FIN_HUB) == "391073E92DBA01BE11096ABF99F4D034"
+assert hx(DK) == "CDBDB3B40D3E61DBE6A33D77B3813B0874892EFA7751ED6D21A009DC37541D9E"
+assert hx(m2_frame) == "4A121001246F28ABCDEF0007000000000093020FAA684ED28867B97F4A6A2DEE5DF8CE974E76B7018E3F22A1C4CF2678570F20BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB29ACBAE141BCCAF0B22E1A94D34D0BC7361E526D0BFE12C89794BC9322966DD701015B154F4F65C17539F4F75C81428F01966AA416341D8851BFE611370BEF29EF9BD286C2930F00A6CD99D826F568079671F4CE4434F36BB4D1B09F783E85E03400"
+assert hx(m3_frame) == "4A120001246F28ABCDEF000000000000005104FF9B51E92FDEC27DDE14D26BA18238EFC498D31534A9D46324A44F28262F13F1DAC361D803DA1CAC4D6E2951F7E198C20C5DB81B78E6B4ECB9C324175DAEF87F47BB6AF2AFF916CBC7211F9871638968C6D83676BE5A5262114C4144E365E345"
+assert hx(m4_frame) == "4A121001246F28ABCDEF0000000000010029052216CAB3EBC80D911F2888941E23FD7B783C183DAD8022DBC0C2E3ADD1BF6C5864043CD093A7FB79707EAA559E67519C2DDDB5FB6334E94C"
+# negative test: the OLD 100B M2-segment reading (subtype excluded) must NOT
+# reproduce the published TH -- this pins the v0.4.4 101B decision.
+TH_100B = hashlib.sha256(PREFIX + lp(m1_frame) + lp(m1b_frame) + lp(m2_hdr + m2_fields) + lp(m2b_frame)).digest()
+assert TH_100B != TH, "100B M2 segment must not reproduce published TH"
+print("V4 literals + negative test OK")
 
 # ---------- Vector 5 (unchanged) ----------
 relay_key, _ = session_key(0, 5)  # placeholder: relay uses its own DeviceKey in real run; v0.4.1 value reused below
@@ -306,12 +341,12 @@ m1b6_frame = m1b6_hdr + m1b6_pay
 m2f6 = _uncomp(r6["Y"]) + HUB_RAND + hub_priv.public_key().public_bytes_raw() + bytes([SCHEMA]) + bytes([0x02])
 m2h6 = hdr(0x12, 0x10, DEV_MAC, 7, 0, 1 + len(m2f6) + 64)
 PREFIX6 = b"AJP1" + bytes([0x01, 0x02, 0x02]) + DEV_MAC + HUB_NODE  # suite 0x02, level 2
-sig6_in = hashlib.sha256(PREFIX6 + lp(m1b6_frame) + lp(m2h6 + m2f6)).digest()
+sig6_in = hashlib.sha256(PREFIX6 + lp(m1b6_frame) + lp(m2h6 + bytes([0x02]) + m2f6)).digest()  # v0.4.4: M2 segment 134B, subtype included
 hub_sig6 = hub_priv.sign(sig6_in)
 m2p6 = bytes([0x02]) + m2f6 + hub_sig6
 m2f6_frame = m2h6 + m2p6
 hub_priv.public_key().verify(hub_sig6, sig6_in)
-TRANSCRIPT6 = PREFIX6 + lp(m1b6_frame) + lp(m2h6 + m2f6)
+TRANSCRIPT6 = PREFIX6 + lp(m1b6_frame) + lp(m2h6 + bytes([0x02]) + m2f6)  # v0.4.4: 258B
 TH6 = hashlib.sha256(TRANSCRIPT6).digest()
 K_HS6 = hkdf(S6, b"AJP1-HS-V1", b"hs" + TH6, 16)
 FKD6 = hkdf(S6, b"AJP1-HS-V1", b"fk-dev" + TH6, 16)
@@ -337,7 +372,8 @@ dkw = hashlib.pbkdf2_hmac("sha256", _len8le(b"1235") + b"1235" + _len8le(IDP) + 
 w0w = int.from_bytes(dkw[:40], "big") % N256
 w1w = int.from_bytes(dkw[40:], "big") % N256
 rw = spake2p(w0w, w1w, xa, ya, IDP, IDV, CTX)
-print("V6 OK (L2 SPAKE2+)")
+print("V6 OK (L2 SPAKE2+, M2 segment 134B, transcript 258B)")
+print("  Transcript6 len:", len(TRANSCRIPT6))
 print("  w0         :", hx(w0.to_bytes(32, "big")))
 print("  w1         :", hx(w1.to_bytes(32, "big")))
 print("  L          :", hx(_uncomp(r6["L"])))
@@ -363,6 +399,25 @@ print("  DeviceKey  :", hx(DK6))
 print("  M3 frame   :", hx(m3f6), f"({len(m3f6)}B)")
 print("  M4 frame   :", hx(m4f6), f"({len(m4f6)}B)")
 print("  wrong pw 1235 K_shared:", hx(rw["k_shared"]), "!= hub", hx(S6))
+# v0.4.4 literal assertions (DeepSeek P0-1): every published V6 value
+assert hx(TRANSCRIPT6) == "414A5031010202246F28ABCDEF246F28ABCDF000654A120001246F28ABCDEF0003000000000053000485583A85AE014AE6D11FE7B8A3FE61587A9729FDB28F18ADA61B7EBEDCE6F2A32C6488CF675072E98AC9B949D1DC5B2EA67DFB137DC80C6AD063D21D81DB6F9DAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0200864A121001246F28ABCDEF00070000000000B402040750C414F101E36EEAD9B43083AF2764D49D87084FC05E65456E7D4D0A72D00580DEB99109D6CC6293C94B1019E3044A0B8CB46457C30DABC52DB2F5E4AD981ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB29ACBAE141BCCAF0B22E1A94D34D0BC7361E526D0BFE12C89794BC9322966DD70102"
+assert len(TRANSCRIPT6) == 258
+assert hx(TH6) == "F5AE4FFA06E81F59C22492FC028599B088F0A2F0C34638C5065003D7887B2B65"
+assert hx(K_HS6) == "046D704D98F75AC1A42394775431BDFF"
+assert hx(FKD6) == "909871829CBE35C9E999DBFC286557ED"
+assert hx(FKH6) == "F9AE001DD6930EDB6A76278C1CF6947C"
+assert hx(FIND6) == "FD5087ED3DD37FFE7805A5C92EC1FCEF"
+assert hx(FINH6) == "55A404BCAFEC1F9276EE1AF0882E378A"
+assert hx(DK6) == "630B2881F24EEEDE43A4B3BCA72FB5CB4E0B1DC791C1121CF922BD4C00CDC951"
+assert hx(m2f6_frame) == "4A121001246F28ABCDEF00070000000000B402040750C414F101E36EEAD9B43083AF2764D49D87084FC05E65456E7D4D0A72D00580DEB99109D6CC6293C94B1019E3044A0B8CB46457C30DABC52DB2F5E4AD981ABBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB29ACBAE141BCCAF0B22E1A94D34D0BC7361E526D0BFE12C89794BC9322966DD70102F8A5C8ACA37A013DAEDE28E541D4E48EBC8C54E7F1AFCF90220456276D989C07057947FC950EADBE9CB54D7474261A537C879A8261B4511D999E26C41E5D420C"
+assert hx(m3f6) == "4A120001246F28ABCDEF0000000000000011045290F7C46AEF935427AB9357F6846E81E7BFE13C5C22F23CF8AC68EDFC361179"
+assert hx(m4f6) == "4A121001246F28ABCDEF000000000001002905387CA72A320A9B64622BA943CDCDB191D9A400BBECDD8040CA4BE7BCBBEFA15C86475915417DACB590EC10CC5BD2491B499E52771678A7AF"
+assert hx(rw["k_shared"]) == "1BB0323868874CF3D0BBF36F6567EDA69C5941879404FD4AEDE12227E2426BB7"
+assert rw["k_shared"] != S6
+# negative test: the OLD 133B M2-segment reading must NOT reproduce TH6.
+TH6_133B = hashlib.sha256(PREFIX6 + lp(m1b6_frame) + lp(m2h6 + m2f6)).digest()
+assert TH6_133B != TH6, "133B M2 segment must not reproduce published TH6"
+print("V6 literals + negative test OK")
 
 # ---------- Vector 7 (new in v0.4.3): Rekey command 0x45, epoch 0 -> 1 ----------
 # Fixed inputs: same DeviceKey/home/nodes as V1; epoch_new=1; fixed nonce.
@@ -418,6 +473,19 @@ print("  req ct     :", hx(rk_req_ct))
 print("  req tag    :", hx(rk_req_tag))
 print("  rep ct     :", hx(rk_rep_ct))
 print("  rep tag    :", hx(rk_rep_tag))
+# v0.4.4 literal assertions (DeepSeek P0-1): every published V7 value
+assert hx(k_down_old) == "988428239AA4ADA862624107B08E2C0B"
+assert hx(k_up_new) == "58E373ECFA528EE46C0CA4548669C5C5"
+assert hx(k_down_new) == "F7916E9487F972A12E64B753F274D2D2"
+assert hx(rk_hmac_req) == "CC5B31A57D5C975AE24AF41733B1A7D1"
+assert hx(rk_hmac_rep) == "3E47F521169A2C6FC569967401DB7BF0"
+assert hx(rk_req_cbor) == "A4000001184502A3181A01181B50000102030405060708090A0B0C0D0E0F181C50CC5B31A57D5C975AE24AF41733B1A7D10300"
+assert hx(rk_rep_cbor) == "A4000001184502A2181A01181C503E47F521169A2C6FC569967401DB7BF00300"
+assert hx(rk_req_frame) == "4A131001246F28ABCDEF0007000000640033BE08F1AEE0107AE14FCE7C3D4A2E3F2506E4D72C20B74886590A6D731620B960F7CFFD4DD7D28947AF3C4FB0AEDAFA641985FEA7DDC91545405CEF6E45ABDA7F9C46D8"
+assert hx(rk_rep_frame) == "4A130001246F28ABCDEF0003000000000020A4D2103460B1838664EF0ED62395A1CDED4259CE1008740CBFFC870853211A9011B4724A26F728798AD2BCC5B955820B"
+# negative test: HMAC with a wrong epoch must NOT match the published HMAC.
+assert hmac_mod.new(k_down_old, b"rk" + (2).to_bytes(2, "big") + RK_NONCE, hashlib.sha256).digest()[:16] != rk_hmac_req
+print("V7 literals + negative test OK")
 
 # ---------- CBOR examples: all 29 events + Discover ----------
 def ex(obj):
@@ -465,3 +533,4 @@ for name, ev, level, data in EVENTS:
     print(f"{name:15s} ev={ev:2d}  {ex(obj)}  ({len(cbor2.dumps(obj, canonical=True))}B)")
 disc = {0: 0, 1: "RD-01", 2: 102, 3: {0: True, 1: True, 2: False, 3: True, 4: 1}}
 print("Discover radar:", ex(disc), f"({len(cbor2.dumps(disc, canonical=True))}B)")
+print("\nALL V1-V7 LITERAL ASSERTIONS PASSED (spec bytes are pinned; flip any published byte and this run fails)")
