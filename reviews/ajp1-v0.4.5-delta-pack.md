@@ -40,7 +40,7 @@ https://gcore.jsdelivr.net/gh/25283531/aging-device-open-protocol@0e9ead6/review
 https://cdn.jsdelivr.net/gh/25283531/aging-device-open-protocol@0e9ead6/reviews/ajp1-v0.4.5-delta-pack.md
 ```
 
-（本文自身不含源码全文，只含 δ 相关段落；需要全量请用上面三条。）
+（该提交是加入本段之前的一版，δ 正文完全相同，只少这几行说明；本文自身不含源码全文，只含 δ 相关段落，需要全量请用上面三条。）
 
 **三条注意，都会让你误判“文件被改坏了”**：
 
