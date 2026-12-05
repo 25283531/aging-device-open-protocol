@@ -21,16 +21,23 @@
 | B | CDN 镜像取全量 | 能访问 jsDelivr / ghproxy | 见 §0.1，域名与 `raw.githubusercontent.com` 不同，可绕过该域被拦的情况。 |
 | C | 全量合订本 | 需要整份规范 | `ajp1-v0.4.5-full-bundle.md`（W+M+T 合订，约 240KB），由同一脚本生成。 |
 
-### 0.1 镜像地址（均为**按提交固定**，不随 master 漂移）
+### 0.1 镜像地址（按提交固定，不随 master 漂移）
+
+**按顺序试，前一条不通就换下一条**（不同网络的封锁点不一样；本机实测 `cdn.jsdelivr.net` 超时、`gcore.jsdelivr.net` 通）：
 
 ```
-https://cdn.jsdelivr.net/gh/25283531/aging-device-open-protocol@0824768/wire/ajp1-wire-v0.4.5.md
 https://gcore.jsdelivr.net/gh/25283531/aging-device-open-protocol@0824768/wire/ajp1-wire-v0.4.5.md
+https://cdn.jsdelivr.net/gh/25283531/aging-device-open-protocol@0824768/wire/ajp1-wire-v0.4.5.md
 https://ghproxy.net/https://raw.githubusercontent.com/25283531/aging-device-open-protocol/0824768/wire/ajp1-wire-v0.4.5.md
 ```
 
-把 `wire/ajp1-wire-v0.4.5.md` 换成 `protocol/ajp1-main-v0.3.6.md` 或 `tools/verify_vectors.py` 即得另两份。
-**用 `@<commit>` 而不是 `@master`**：CDN 对 `@master` 有缓存（最长 12 小时），会出现“读到的不是最新版”的假象；固定提交号可完全避免。
+把 `wire/ajp1-wire-v0.4.5.md` 换成 `protocol/ajp1-main-v0.3.6.md`、`tools/verify_vectors.py` 即得另两份。
+
+**三条注意，都会让你误判“文件被改坏了”**：
+
+1. **用 `@<commit>` 而不是 `@master`**。CDN 对 `@master` 有缓存（最长 12 小时），会读到旧版；固定提交号可完全避免。
+2. **CDN 返回的是 git blob（LF 换行）**，比仓库文件小，差值正好等于行数：wire 少 1123 B、main 少 728 B、tools 少 665 B。看到 `135328` 而不是 `136451` 属正常。
+3. 因此 **CDN 副本的 SHA256 ≠ 上表的 SHA256**。上表是对仓库原始字节（CRLF）算的，用于和 `sha256sum` 对账；跨渠道比对请改用“大小 + 行数”或直接对内容特征，不要对 SHA。
 
 ## 1. 本次评审的范围声明（原文照抄请求中的 `CTX`）
 
