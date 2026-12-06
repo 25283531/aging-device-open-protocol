@@ -8,34 +8,34 @@
 
 | 文档 | 版本 | 状态 |
 |---|---|---|
-| 主协议 | [v0.3.6](protocol/ajp1-main-v0.3.6.md) | 当前版 |
-| 安全与线级协议规范 | [v0.4.5](wire/ajp1-wire-v0.4.5.md) | 当前版（v0.4.4 已被取代） |
+| 主协议 | [v0.3.7](protocol/ajp1-main-v0.3.7.md) | 当前版 |
+| 安全与线级协议规范 | [v0.4.6](wire/ajp1-wire-v0.4.6.md) | 当前版（v0.4.5 已被取代） |
 
-- **主协议 v0.3.6**：架构、设备分级、消息模型、HA 对接、可靠投递、事件生命周期。
-- **线级规范 v0.4.5**：空中帧格式、密钥派生、配对握手、CBOR Registry、测试向量。凡涉及空中帧格式、密钥派生、配对握手、CBOR 编号之处，**以线级规范为准**；与主协议冲突时，以线级规范为准。
+- **主协议 v0.3.7**：架构、设备分级、消息模型、HA 对接、可靠投递、事件生命周期。
+- **线级规范 v0.4.6**：空中帧格式、密钥派生、配对握手、CBOR Registry、测试向量。凡涉及空中帧格式、密钥派生、配对握手、CBOR 编号之处，**以线级规范为准**；与主协议冲突时，以线级规范为准。
 
 历史版本保留在 `protocol/` 与 `wire/` 目录中，仅供追溯。
 
 ### 直接阅读链接（给不能递归展开仓库的工具用）
 
-- 主协议 v0.3.6：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/protocol/ajp1-main-v0.3.6.md
-- 线级规范 v0.4.5：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/wire/ajp1-wire-v0.4.5.md
-- ChatGPT 对 v0.4.4 的评审：https://github.com/25283531/aging-device-open-protocol/blob/master/reviews/chatgpt-v0.4.4.md
-- Gemini 对 v0.4.4 的评审：https://github.com/25283531/aging-device-open-protocol/blob/master/reviews/gemini-v0.4.4.md
-- DeepSeek 对 v0.4.4 的评审：https://github.com/25283531/aging-device-open-protocol/blob/master/reviews/deepseek-v0.4.4-review.md
+- 主协议 v0.3.7：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/protocol/ajp1-main-v0.3.7.md
+- 线级规范 v0.4.6：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/wire/ajp1-wire-v0.4.6.md
+- ChatGPT 对 v0.4.5 的评审：https://github.com/25283531/aging-device-open-protocol/blob/master/reviews/chatgpt-v0.4.5.md
+- Gemini 对 v0.4.5 的评审：https://github.com/25283531/aging-device-open-protocol/blob/master/reviews/Gemini-v0.4.5.md
+- DeepSeek 对 v0.4.5 的评审：https://github.com/25283531/aging-device-open-protocol/blob/master/reviews/deepseek-v0.4.5-review.md
 - 测试向量验证脚本：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/tools/verify_vectors.py
 - LLM 间压缩通信格式 v1：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/reviews/llm-compact-v1.md
-- v0.4.5 评审请求（压缩格式）：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/reviews/review-request-v0.4.5.md
+- v0.4.6 评审请求（压缩格式）：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/reviews/review-request-v0.4.6.md
 
 ## 架构一句话
 
 两层：**ESP-NOW（设备 ↔ 音箱）+ MQTT（音箱 ↔ 云端/手机）**；音箱本身就是网关（broker 放云端，本地控制不走 broker，断网不断联）。HA 核心塞不进音箱，走「HA 来用我们的设备」（MQTT Discovery）。协议不只为 ESP32 设计——数据模型、通信协议、传输、网关接口四层分离。
 
-冻结项：AES-128-GCM（唯一 AEAD）、HKDF-SHA256、Ed25519、确定性 CBOR（RFC 8949）、SPAKE2+（RFC 9383）。线级规范第 15 节有 10 组 Python 实测的十六进制测试向量（握手、中继、Rekey、Rekey 自愈、Class B 捎带、下行 Relay、失败场景），实现者必须先复现向量再谈互通；验证脚本随仓库发布：
+冻结项：AES-128-GCM（唯一 AEAD）、HKDF-SHA256、Ed25519、确定性 CBOR（RFC 8949）、SPAKE2+（RFC 9383）。线级规范第 15 节有 12 组 Python 实测的十六进制测试向量（握手、中继、Rekey、Rekey 自愈、Class B 捎带、下行 Relay、冷启动 Rekey 恢复、CRL 线序化、失败场景），实现者必须先复现向量再谈互通；验证脚本随仓库发布：
 
 ```bash
 pip install cbor2 cryptography
-python3 tools/verify_vectors.py   # 退出码 0 = V1–V10 全部逐字节复现，且脚本必须能失败：改错任一公布字节或改错文档中的任一公布十六进制退出码非 0
+python3 tools/verify_vectors.py   # 退出码 0 = V1–V12 全部逐字节复现，且脚本必须能失败：改错任一公布字节或改错文档中的任一公布十六进制退出码非 0
 ```
 
 ## 评审历史
@@ -52,23 +52,26 @@ python3 tools/verify_vectors.py   # 退出码 0 = V1–V10 全部逐字节复现
 | 线级规范 v0.4.1 | [chatgpt-v0.4.1-review.md](reviews/chatgpt-v0.4.1-review.md) | [gemini-v0.4.1-review.md](reviews/gemini-v0.4.1-review.md) | [deepseek-v0.4.1-review.md](reviews/deepseek-v0.4.1-review.md) |
 | 线级规范 v0.4.3 | [chatgpt-v0.4.3-review.md](reviews/chatgpt-v0.4.3-review.md) | [gemini-v0.4.3-review.md](reviews/gemini-v0.4.3-review.md) | [deepseek-v0.4.3-review.md](reviews/deepseek-v0.4.3-review.md) |
 | 线级规范 v0.4.4 | [chatgpt-v0.4.4.md](reviews/chatgpt-v0.4.4.md) | [gemini-v0.4.4.md](reviews/gemini-v0.4.4.md) | [deepseek-v0.4.4-review.md](reviews/deepseek-v0.4.4-review.md) |
+| 线级规范 v0.4.5 | [chatgpt-v0.4.5.md](reviews/chatgpt-v0.4.5.md) | [Gemini-v0.4.5.md](reviews/Gemini-v0.4.5.md) | [deepseek-v0.4.5-review.md](reviews/deepseek-v0.4.5-review.md) |
 
-最新一轮（v0.4.4 评审）结论：**2:1 暂不冻结**。ChatGPT（3 P0 + 4 P1，文件在 P1-4 处截断，结论与 3 个 P0 完整）、Gemini（同意冻结，无新 P0，2 处 P1 小修——但它只读了线级 §1–12 且是跑仓库脚本而非从正文重算，所以没发现 `mod p` 错误）、DeepSeek（5 P0 + 7 P1，V1–V7 独立复现全过）。合并后 5 P0 + 7 P1，无一改架构、无一要重算已有向量。头号问题：线级 §7.2 写 `w0 = int_be(w0s) mod p`，`p` 在 P-256 语境是域素数不是群阶，正确是 `mod n`（已独立重算核实：`mod n` 与公布 w0 逐字节一致，`mod p` 从第 9 字节开始不同，前 8 字节相同极易看走眼；脚本用的 N256 是对的，只有正文错了）。其余 P0：Rekey 四处互斥、CRL 命中与 Rekey 触发互斥、boot 回滚同段冲突、主协议 9 处与线级冲突。按这份清单修订的 v0.4.5 已发布（`mod n` 修正、Rekey 四处互斥修复、定向通知、CRL 线序化、新增向量 8/9/10、向量 5 外层 flags `0x0E`→`0x06`、脚本改为从 `.md` 正文抽值断言），并同步发布主协议 v0.3.6（单一字典）。**两人分歧已裁决**：SPAKE2+ 点编码按 RFC 9383 附录 C 实测为 65 字节非压缩格式（ChatGPT 的 33 字节是把 M/N 点生成种子误当成握手点编码）；准确表述是 M/N 本身就是 33 字节压缩形式的固定群元素，`pA`/`pB`/`Z`/`V` 是 65 字节非压缩点，两者在附录 C 里并存，不矛盾；`correlation` 按 ChatGPT 的 6 字节方案（`hub_boot || hub_seq`）。
+最新一轮（v0.4.5 评审）结论：**0:3 不冻结**。ChatGPT（4 P0 + 3 P1）、Gemini（5 P0 + 5 P1）、DeepSeek（3 P0 + 10 P1，V1–V10 独立复现全过，93 条断言，自建实现含 SPAKE2+ 群运算与四条签名链；ChatGPT 没跑向量——环境无 cbor2、抓不到 GitHub；Gemini 没跑向量——用 DeepSeek 做的离线增量包评审，无 Python 环境）。两个 FLAG 现三方一致确认（V10 内层 flags `0x56`、V5 外层 flags `0x06`）。合并后 7 P0 + 7 P1，无一改架构、无一要重算已有向量。头号问题：§8.6 的冷启动 Rekey 三元组不可执行——`boot` 进 HKDF Info，重启后密钥变，“重算必得逐字节相同”必然为假；其余 P0：24h 触发与 255 帧余量矛盾、未认证 boot 回滚 DoS、V9 幽灵字节 + §9 重复扣（204/170）、主协议单一字典残留、CRL 线序化未定死、去重缓存两套预算矛盾。**三项裁决已定**：CRL 条目值统一 bstr；L3 永久去重本地库上限 10 万条（仅 L3 事件去重记录，与配对表无关）+ JSONL 归档出口，只有库满且归档失败时才拒配对；同一 boot 内 seq 倒退确认不覆盖（与重放不可区分，自动恢复会重新引入 DoS）。按这份清单修订的 v0.4.6 已发布（Rekey 四元组 + 冷启动重算、24h 触发拆软/硬两档、boot 回滚 DoS 防护、V8/V9/V10 重算、新增向量 11 冷启动恢复与向量 12 CRL 线序化、脚本抽值补 V1/V3），并同步发布主协议 v0.3.7（单一字典收尾）。
+
+上一轮（v0.4.4 评审）结论：**2:1 暂不冻结**。ChatGPT（3 P0 + 4 P1，文件在 P1-4 处截断，结论与 3 个 P0 完整）、Gemini（同意冻结，无新 P0，2 处 P1 小修——但它只读了线级 §1–12 且是跑仓库脚本而非从正文重算，所以没发现 `mod p` 错误）、DeepSeek（5 P0 + 7 P1，V1–V7 独立复现全过）。合并后 5 P0 + 7 P1，无一改架构、无一要重算已有向量。头号问题：线级 §7.2 写 `w0 = int_be(w0s) mod p`，`p` 在 P-256 语境是域素数不是群阶，正确是 `mod n`（已独立重算核实：`mod n` 与公布 w0 逐字节一致，`mod p` 从第 9 字节开始不同，前 8 字节相同极易看走眼；脚本用的 N256 是对的，只有正文错了）。其余 P0：Rekey 四处互斥、CRL 命中与 Rekey 触发互斥、boot 回滚同段冲突、主协议 9 处与线级冲突。按这份清单修订的 v0.4.5 已发布（`mod n` 修正、Rekey 四处互斥修复、定向通知、CRL 线序化、新增向量 8/9/10、向量 5 外层 flags `0x0E`→`0x06`、脚本改为从 `.md` 正文抽值断言），并同步发布主协议 v0.3.6（单一字典）。**两人分歧已裁决**：SPAKE2+ 点编码按 RFC 9383 附录 C 实测为 65 字节非压缩格式（ChatGPT 的 33 字节是把 M/N 点生成种子误当成握手点编码）；准确表述是 M/N 本身就是 33 字节压缩形式的固定群元素，`pA`/`pB`/`Z`/`V` 是 65 字节非压缩点，两者在附录 C 里并存，不矛盾；`correlation` 按 ChatGPT 的 6 字节方案（`hub_boot || hub_seq`）。
 
 DeepSeek 的第三方评审（8 个 P0 + 12 个 P1）是三份里唯一跑过向量的一份：V1/V2/V3/V5 逐字节复现成功，V4 下游全对，但 Transcript_Hash 枚举 217,728 种合理解释全部不命中（v0.4.1 的 transcript 定义未固定前像）。他 8 个 P0 对 v0.4.2 的核对结果：P0-2（transcript 不可复现）与 P0-3（L2 零向量）已被 v0.4.2 关掉；P0-6（伪造 Pair_Error 锁死配对窗口）与 P0-8（缺批量换钥 Rekey）未关；其余 4 个只关一半。按这份清单修订的 v0.4.3 已发布（证书加 `not_before`、下行命令 Registry 0x40–0x45、Rekey 命令 0x45、Pair_Error 防伪造锁死、测试向量 7 组），并同步发布主协议 v0.3.4。**ACK `peer_epoch` 的裁决已修正（v0.4.4）**：v0.4.3 时裁决“ACK 不需要加 `key_epoch`（重配后 DeviceKey 变了，旧 ACK 必然 AEAD 失败，唯一性由密码学提供）”，该前提对 Rekey 不成立——Rekey 不改变 DeviceKey，只递增 `key_epoch`，失步后旧 ACK 照样能解密，设备无从发现音箱以为它在哪个 epoch。v0.4.4 起 ACK 载荷加 2 字节 `peer_epoch`（音箱记录的、对端设备当前 `key_epoch`），固定部分 10→12 字节，`pending_cmd` 上限直连 203B / 中继 169B。
 
 ## 待决问题
 
-- **v0.4.5 冻结与否**：v0.4.5 已按三方对 v0.4.4 的复核清单修订完，当前正待三方针对修订内容复核（只核 v0.4.5 改动项，不全文重评；DeepSeek 有 GitHub 权限，可直接读仓库复核；评审请求见 `reviews/review-request-v0.4.5.md`，用 [AJP1-LC v1](reviews/llm-compact-v1.md) 压缩格式回复）。**在他们明确回复“可以冻结”之前，不冻结。** 冻结判据按 DeepSeek 的提议走机械验收：① V1–V10 由 `tools/verify_vectors.py` 独立逐字节复现，**且脚本必须能失败**（改错任一公布字节或文档中的任一公布十六进制退出码非 0，v0.4.5 已实测通过）；② 失败向量（错签、错 Nonce、旧 boot、重复 seq、错证书、错口令、错 CRL generation）每组给出预期处理 + 预期错误码 + 预期是否回 ACK；③ 交叉实现（Python 生成帧由 ESP32 解、反之亦然）作为冻结前置条件。
-- **主协议是否冻结**：v0.3.6 已同步线级规范 v0.4.5 的全部冲突点；同上，等 v0.4.5 复核结果再定。
+- **v0.4.6 冻结与否**：v0.4.6 已按三方对 v0.4.5 的复核清单修订完，当前正待三方针对修订内容复核（只核 v0.4.6 改动项，不全文重评；DeepSeek 有 GitHub 权限，可直接读仓库复核；评审请求见 `reviews/review-request-v0.4.6.md`，用 [AJP1-LC v1](reviews/llm-compact-v1.md) 压缩格式回复）。**在他们明确回复“可以冻结”之前，不冻结。** 冻结判据按 DeepSeek 的提议走机械验收：① V1–V12 由 `tools/verify_vectors.py` 独立逐字节复现，**且脚本必须能失败**（改错任一公布字节或文档中的任一公布十六进制退出码非 0，v0.4.6 已实测通过）；② 失败向量（错签、错 Nonce、旧 boot、重复 seq、错证书、错口令、错 CRL generation）每组给出预期处理 + 预期错误码 + 预期是否回 ACK；③ 交叉实现（Python 生成帧由 ESP32 解、反之亦然）作为冻结前置条件。
+- **主协议是否冻结**：v0.3.7 已同步线级规范 v0.4.6 的全部冲突点；同上，等 v0.4.6 复核结果再定。
 - **CBOR Registry 是否拆独立文档**：两轮分歧，Gemini 维持不拆（单文件闭环查阅效率高），ChatGPT 上一轮曾建议拆；v0.4.5 维持不拆。
 - 协议正式名（工作名：AJP1 / 适老化设备开放协议）。
 - **参考实现**：冻结后进入 ESP32-C3（设备端）+ ESP32-S3（音箱网关）最小闭环原型验证；测试向量必须覆盖失败场景（错误签名、错误 Nonce、旧 boot、重复 seq、错误证书、错误 PAKE 口令）。
 
 ## 如何评审
 
-1. 先读 [线级规范 v0.4.5](wire/ajp1-wire-v0.4.5.md)，再读 [主协议 v0.3.6](protocol/ajp1-main-v0.3.6.md)。
-2. 先跑 `python3 tools/verify_vectors.py`，确认 V1–V10 逐字节复现；再按评审标准检查。
+1. 先读 [线级规范 v0.4.6](wire/ajp1-wire-v0.4.6.md)，再读 [主协议 v0.3.7](protocol/ajp1-main-v0.3.7.md)。
+2. 先跑 `python3 tools/verify_vectors.py`，确认 V1–V12 逐字节复现；再按评审标准检查。
 3. 评审标准：**两个独立开发者能否仅凭规范实现并互通**——配对握手、密钥派生、帧格式、CBOR Registry 四个基础部分是否达到真正可互操作的程度。
 4. 指出的问题请按 P0（导致认证失效、密钥无法正确派生、实现不兼容、异常无法恢复）/ P1（实现二义性）分级，并给出可执行的修改方案；不要建议推倒重写或直接开始写代码。
 

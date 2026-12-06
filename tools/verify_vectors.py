@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""AJP1 wire-spec v0.4.4 test vectors -- independent reproduction.
+"""AJP1 wire-spec v0.4.6 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
-        python3 tools/verify_vectors.py   # exit 0 = V1-V10 reproduce byte-for-byte
+        python3 tools/verify_vectors.py   # exit 0 = V1-V12 reproduce byte-for-byte
 
 This is the mechanical freeze check proposed in the DeepSeek v0.4.1 review:
 reviewers run this script instead of eyeballing hex. It recomputes every
@@ -16,10 +16,15 @@ Changes vs v0.4.3 (v4 script):
   M2 signature, M3/M4). The 100B reading was ambiguous text, not a vector bug.
 - ACK gains 2B peer_epoch (V2 recomputed; fixed part 10->12B, pending_cmd
   205->203B direct / 171->169B relayed).
-- Literal assertions for EVERY published value (V1-V10) + negative tests.
+- Literal assertions for EVERY published value (V1-V12) + negative tests.
 - v0.4.5 (DeepSeek P1-5): expected values are ALSO extracted from the wire spec
   .md itself (regex over sections 15.2/15.4-15.7/15.9-15.11); computed == extracted
   is asserted, so editing a published hex in the doc breaks this run.
+- v0.4.6 (ChatGPT P1-3 + DeepSeek P1-10): DOC extraction extended to V1, V3, V11,
+  V12 (regex over sections 15.1/15.3/15.12/15.13); V8/V9/V10 recomputed
+  (V8 ack_seq 0->100 + flags 0x00/0x16->0x08/0x10; V9 64B->63B + flags 0x10;
+  V10 inner hub_seq 42->43, closing the GCM nonce-reuse leak); new V11
+  (cold-start Rekey recovery, boot 3->4) and V12 (CRL serialization + Ed25519).
 Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """
 import hashlib, hmac as hmac_mod, sys
@@ -188,7 +193,13 @@ def _grab(section, pat):
     assert m, f"pattern {pat!r} not found in spec section"
     return m.group(1)
 DOC = {
+  "V1_KEY":    _grab(_sec(1),  r"Key_Up\s+: ([0-9A-F]{32})"),
+  "V1_CBOR":   _grab(_sec(1),  r"CBOR fall : ([0-9A-F]+)"),
+  "V1_FRAME":  _grab(_sec(1),  r"full frame: ([0-9A-F]+)"),
   "V2_FRAME":  _grab(_sec(2),  r"full frame: ([0-9A-F]+)"),
+  "V3_CERT":   _grab(_sec(3),  r"cert \(120B\): ([0-9A-F]+)"),
+  "V3_HDR":    _grab(_sec(3),  r"header    : ([0-9A-F]+)"),
+  "V3_SIG":    _grab(_sec(3),  r"signature : ([0-9A-F]+)"),
   "V4_TH":     _grab(_sec(4),  r"transcript hash: ([0-9A-F]{64})"),
   "V5_OUTER":  _grab(_sec(5),  r"outer frame  : ([0-9A-F]+)"),
   "V6_TH":     _grab(_sec(6),  r"transcript hash: ([0-9A-F]{64})"),
@@ -197,9 +208,16 @@ DOC = {
   "V7_REP":    _grab(_sec(7),  r"rep frame \(66B\): ([0-9A-F]+)"),
   "V8_ACK":    _grab(_sec(9),  r"ACK \(peer_epoch=0, 46B\): ([0-9A-F]+)"),
   "V8_RESEND": _grab(_sec(9),  r"resend \(66B\): ([0-9A-F]+)"),
-  "V9_FRAME":  _grab(_sec(10), r"ACK frame \(98B\): ([0-9A-F]+)"),
+  "V9_FRAME":  _grab(_sec(10), r"ACK frame \(97B\): ([0-9A-F]+)"),
   "V10_INNER": _grab(_sec(11), r"inner frame \(46B\): ([0-9A-F]+)"),
   "V10_OUTER": _grab(_sec(11), r"outer frame \(80B\): ([0-9A-F]+)"),
+  "V11_BUS":   _grab(_sec(12), r"business frame \(55B\): ([0-9A-F]+)"),
+  "V11_HMAC":  _grab(_sec(12), r"rekey_hmac \(boot=4 key\): ([0-9A-F]{32})"),
+  "V11_RES":   _grab(_sec(12), r"resend \(66B\): ([0-9A-F]+)"),
+  "V11_ACK":   _grab(_sec(12), r"hub ACK \(peer_epoch=1, 46B\): ([0-9A-F]+)"),
+  "V12_PUB":   _grab(_sec(13), r"CA 公钥 `([0-9A-F]+)`"),
+  "V12_BODY":  _grab(_sec(13), r"crl_body \(56B\): ([0-9A-F]+)"),
+  "V12_SIG":   _grab(_sec(13), r"signature \(64B\): ([0-9A-F]+)"),
 }
 print(f"spec doc: {_doc_path()} (extracted {len(DOC)} published values)")
 
@@ -210,6 +228,9 @@ k_up, info_up = session_key(0, 3)
 h1 = hdr(0x13, 0x0E, DEV_NODE, 3, 128, len(cbor_fall))
 ct1, tag1 = aead_enc(k_up, DEV_NODE + (3).to_bytes(2, "big") + (128).to_bytes(4, "big"), h1, cbor_fall)
 assert (h1 + ct1 + tag1).hex().upper() == "4A130E01246F28ABCDEF000300000080000E7C4CB93B70708C03F956F19507EE9789794164640896A2E298DB095D1363"
+assert hx(k_up) == DOC["V1_KEY"]  # doc extraction (v0.4.6: V1 now pinned to the .md)
+assert hx(cbor_fall) == DOC["V1_CBOR"]
+assert (h1 + ct1 + tag1).hex().upper() == DOC["V1_FRAME"]
 print("V1 OK (unchanged)")
 
 # ---------- Vector 2 (unchanged) ----------
@@ -250,6 +271,9 @@ print("  beacon total:", len(b3_frame), "bytes")
 # v0.4.4 literal assertions: full cert, full beacon frame, signature
 assert hx(hub_cert) == "43430129ACBAE141BCCAF0B22E1A94D34D0BC7361E526D0BFE12C89794BC9322966DD70600000001000000000000000170000000000000000EFB73AF0F773EF552F0916C78C469408D9C2B9F756DF0781E4B63AE43A722FDD760310EEE27209C077BE98EEBCC98278B741F7517C82C9F445B561E6C36F105"
 assert hx(b3_sig) == "0CB8EB6E08A3FD881881D115EDB014F7D824F3843DF6A4B2A59B77E9992B6FE630BB269A83566A6B1758AAA16FF50B4550FE85DCCECDEE6E0FA385507519940A"
+assert hx(hub_cert) == DOC["V3_CERT"]  # doc extraction (v0.4.6: V3 now pinned to the .md)
+assert hx(b3_hdr) == DOC["V3_HDR"]
+assert hx(b3_sig) == DOC["V3_SIG"]
 assert hx(b3_frame) == "4A100001246F28ABCDF00007000003E8007B06000743430129ACBAE141BCCAF0B22E1A94D34D0BC7361E526D0BFE12C89794BC9322966DD70600000001000000000000000170000000000000000EFB73AF0F773EF552F0916C78C469408D9C2B9F756DF0781E4B63AE43A722FDD760310EEE27209C077BE98EEBCC98278B741F7517C82C9F445B561E6C36F1050CB8EB6E08A3FD881881D115EDB014F7D824F3843DF6A4B2A59B77E9992B6FE630BB269A83566A6B1758AAA16FF50B4550FE85DCCECDEE6E0FA385507519940A"
 
 # ---------- Vector 4 (L1, NEW transcript + subtype + schema byte) ----------
@@ -544,13 +568,15 @@ assert hx(rk_rep_frame) == DOC["V7_REP"]  # doc extraction (P1-5)
 assert hmac_mod.new(k_down_old, b"rk" + (2).to_bytes(2, "big") + RK_NONCE, hashlib.sha256).digest()[:16] != rk_hmac_req
 print("V7 literals + negative test OK")
 
-# ---------- Vector 8 (new in v0.4.5): Rekey loss self-healing (reuse V7 inputs) ----------
+# ---------- Vector 8 (v0.4.6: ack_seq 0->100, flags 0x16->0x10; resend flags 0x00->0x08) ----------
 # Scenario: the V7 reply frame is lost on the air; the hub still thinks epoch 0.
+# ack_seq=100: the last old-epoch uplink before the switch (an ACK cannot confirm
+# the lost V7 reply itself, seq=0). Flags 0x10: L0, RECEIVED only.
 k_up_old, _ = session_key(0, 3, epoch=0)
 # step 1: hub ACK, peer_epoch=0, old SessionKey_Down, hub_seq=101
-ack8 = bytes.fromhex("000000000003000000000000")  # ack_seq=0, ack_boot=3, RECEIVED, err=0, peer_epoch=0, ch=0, len=0
+ack8 = bytes.fromhex("000000640003000000000000")  # ack_seq=100, ack_boot=3, RECEIVED, err=0, peer_epoch=0, ch=0, len=0
 assert len(ack8) == 12
-h8 = hdr(0x14, 0x16, DEV_NODE, 7, 101, len(ack8))
+h8 = hdr(0x14, 0x10, DEV_NODE, 7, 101, len(ack8))
 ct8, tag8 = aead_enc(k_down_old, DEV_NODE + (7).to_bytes(2, "big") + (101).to_bytes(4, "big"), h8, ack8)
 f8 = h8 + ct8 + tag8
 # device decrypts with OLD down key (must succeed), NOT with new down key
@@ -560,10 +586,11 @@ try:
     raise AssertionError("new key must not decrypt V8 ACK")
 except Exception as e:
     assert "InvalidTag" in type(e).__name__ or "tag" in str(e).lower()
-assert hx(f8) == "4A141601246F28ABCDEF000700000065000C0B24F3CCE028A5CC3A35615E70713822DA5DFCDCDF1B9D6BB96DD164"
+assert hx(f8) == "4A141001246F28ABCDEF000700000065000C0B24F3A8E028A5CC3A35615E4F78AF5897CAC43ECCB0C0AF12B80B93"
 assert hx(f8) == DOC["V8_ACK"]  # doc extraction (P1-5)
 # step 2: device re-sends the SAME reply CBOR with OLD SessionKey_Up, seq=101 (old counter space)
-h8r = hdr(0x13, 0x00, DEV_NODE, 3, 101, len(rk_rep_cbor))
+# flags 0x08: bit3=1 (needs ACK) -- section 8.6 item 6 requires it, else the loop never closes.
+h8r = hdr(0x13, 0x08, DEV_NODE, 3, 101, len(rk_rep_cbor))
 ct8r, tag8r = aead_enc(k_up_old, DEV_NODE + (3).to_bytes(2, "big") + (101).to_bytes(4, "big"), h8r, rk_rep_cbor)
 f8r = h8r + ct8r + tag8r
 # step 3: hub trial-decrypts NEW epoch first (must fail), then OLD (must succeed); HMAC converges
@@ -574,33 +601,44 @@ except Exception as e:
     assert "InvalidTag" in type(e).__name__ or "tag" in str(e).lower()
 assert aead_dec(k_up_old, DEV_NODE + (3).to_bytes(2, "big") + (101).to_bytes(4, "big"), h8r, ct8r, tag8r) == rk_rep_cbor
 assert hmac_mod.new(k_up_new, b"rk-ok" + EPOCH_NEW.to_bytes(2, "big") + RK_NONCE, hashlib.sha256).digest()[:16] == rk_hmac_rep
-assert hx(f8r) == "4A130001246F28ABCDEF00030000006500209AB4C4C1C9AE0697519358E17CCFDDEE1B63451C56A4810D067140C2D7582C2B223A32720AF38B09B9D66733D8E6C7AD"
+assert hx(ct8r) == "9AB4C4C1C9AE0697519358E17CCFDDEE1B63451C56A4810D067140C2D7582C2B"  # flags only in AAD: ct unchanged from v0.4.5
+assert hx(f8r) == "4A130801246F28ABCDEF00030000006500209AB4C4C1C9AE0697519358E17CCFDDEE1B63451C56A4810D067140C2D7582C2B7B736E3A450AF4D850E7307D61CC7B48"
 assert hx(f8r) == DOC["V8_RESEND"]  # doc extraction (P1-5)
-print("V8 OK (Rekey loss self-healing: ACK peer_epoch=0 -> resend seq=101, old key)")
+print("V8 OK (Rekey loss self-healing: ACK ack_seq=100 peer_epoch=0 -> resend seq=101 flags 0x08, old key)")
 
-# ---------- Vector 9 (new in v0.4.5): Class B pending_cmd 0x45 (98B) ----------
-ack9 = bytes.fromhex("000000000003000000000000") + bytes([len(rk_req_cbor)]) + rk_req_cbor
-assert len(ack9) == 12 + 1 + 51
-h9 = hdr(0x14, 0x16, DEV_NODE, 7, 102, len(ack9))
+# ---------- Vector 9 (v0.4.6: 64B->63B payload, 98B->97B frame, flags 0x16->0x10) ----------
+# v0.4.5 had a phantom 0x00: the 12B fixed part already ends in pending_cmd_len=0,
+# then 0x33 was appended again. Fixed part is 11B before pending_cmd_len.
+ack9 = bytes.fromhex("0000000000030000000000") + bytes([len(rk_req_cbor)]) + rk_req_cbor
+assert len(ack9) == 11 + 1 + 51 == 63
+h9 = hdr(0x14, 0x10, DEV_NODE, 7, 102, len(ack9))
 ct9, tag9 = aead_enc(k_down_old, DEV_NODE + (7).to_bytes(2, "big") + (102).to_bytes(4, "big"), h9, ack9)
 f9 = h9 + ct9 + tag9
-assert len(f9) == 18 + 12 + 1 + 51 + 16 == 98
+assert len(f9) == 18 + 11 + 1 + 51 + 16 == 97
 pt9 = aead_dec(k_down_old, DEV_NODE + (7).to_bytes(2, "big") + (102).to_bytes(4, "big"), h9, ct9, tag9)
-assert pt9 == ack9 and pt9[12] == 51 and pt9[13:] == rk_req_cbor
-assert hx(f9) == "4A141601246F28ABCDEF0007000000660040EA4EDC5E45B09A24EDF2816FB42CFE9F6FE6754EFC1564E89AF3BD2FD8195940C5A6D7CF24424E1BE0E58815564240F2C53CAA3F73EB669DC730A81CC83287B4B0699BDE41B920F0CB619B18911AB18C"
+assert pt9 == ack9 and pt9[11] == 51 and pt9[12:] == rk_req_cbor
+assert hx(f9) == "4A141001246F28ABCDEF000700000066003FEA4EDC5E45B09A24EDF2815C2388FE9E76BB32EF47177FF199B8ED2EDB185E41C6A7D8CE2743491AE3E49F111ADED79851E48BF4BE53CE2324142A0ABEE084D2954C99F9F4E6D22036977744FE0298"
 assert hx(f9) == DOC["V9_FRAME"]  # doc extraction (P1-5)
-print("V9 OK (Class B pending_cmd 0x45, 98B, cmd == V7 req CBOR)")
+print("V9 OK (Class B pending_cmd 0x45, 97B, cmd == V7 req CBOR)")
 
-# ---------- Vector 10 (new in v0.4.5): downlink Relay (hub counters) ----------
+# ---------- Vector 10 (v0.4.6: inner hub_seq 42->43, closing the GCM leak) ----------
 # Inner ACK = V2 ACK with flags.bit6=1 (0x56): the hub sets bit6 on relayed
 # downlink inner frames (section 11). DeepSeek's literal "byte-identical to V2"
-# conflicts with that rule; the spec wins: only the flags byte differs (ct
-# prefix identical, tag differs with the AAD).
-h2r = hdr(0x14, 0x56, DEV_NODE, 7, 42, len(ack))
-ct2r, tag2r = aead_enc(k_down, DEV_NODE + (7).to_bytes(2, "big") + (42).to_bytes(4, "big"), h2r, ack)
+# conflicts with that rule; the spec wins on flags.
+# v0.4.5 reused (hub_boot=7, hub_seq=42) from V2 with the same key: same key +
+# same Nonce + different AAD (flags 0x16->0x56) leaks the GHASH key H.
+# v0.4.6 allocates a fresh hub_seq=43 (section 11.3 iron rule); the inner ct now
+# differs from V2's ct (different Nonce), which is the fix, not a bug.
+h2r = hdr(0x14, 0x56, DEV_NODE, 7, 43, len(ack))
+ct2r, tag2r = aead_enc(k_down, DEV_NODE + (7).to_bytes(2, "big") + (43).to_bytes(4, "big"), h2r, ack)
 inner10 = h2r + ct2r + tag2r
-assert inner10[2] == 0x56 and ct2r == ct2  # same key+nonce+plaintext -> same ct
-assert hx(inner10) == "4A145601246F28ABCDEF00070000002A000CE19FFF4A3ECE36168BAD33C3FF1A0A8D280AACDAD0C493B7A62B4968"
+assert inner10[2] == 0x56 and ct2r != ct2  # different Nonce -> different ct
+try:  # the old V2 Nonce (seq=42) must NOT decrypt the new inner frame
+    aead_dec(k_down, DEV_NODE + (7).to_bytes(2, "big") + (42).to_bytes(4, "big"), h2r, ct2r, tag2r)
+    raise AssertionError("V2 Nonce must not decrypt V10 inner (hub_seq changed)")
+except Exception as e:
+    assert "InvalidTag" in type(e).__name__ or "tag" in str(e).lower()
+assert hx(inner10) == "4A145601246F28ABCDEF00070000002B000C1C9A401BD908C13787AE53054F4AF3062C738E03DCC5A788E2708A2D"
 assert hx(inner10) == DOC["V10_INNER"]  # doc extraction (P1-5)
 # Outer: relay SessionKey_Down, Nonce = relay_node || hub_boot || hub_seq
 rinfo10 = b"AJP1" + bytes([0x01]) + HOME + HUB_NODE + RELAY_NODE + bytes([0x01]) + (7).to_bytes(2, "big") + (0).to_bytes(2, "big")
@@ -610,10 +648,84 @@ oct10, otag10 = aead_enc(rk10, RELAY_NODE + (7).to_bytes(2, "big") + (103).to_by
 f10 = oh10 + oct10 + otag10
 assert len(f10) == 18 + 46 + 16 == 80
 assert aead_dec(rk10, RELAY_NODE + (7).to_bytes(2, "big") + (103).to_bytes(4, "big"), oh10, oct10, otag10) == inner10
-assert aead_dec(k_down, DEV_NODE + (7).to_bytes(2, "big") + (42).to_bytes(4, "big"), h2r, ct2r, tag2r) == ack
-assert hx(f10) == "4A161601246F28ABCD01000700000067002EE30D57CD2057BEDC44BEBC8352B1E9E208CC0327BCE885B12510D96BA7C9E620482807054C2DAAD84A6BCDBB514FAE616CDAB6E8ADA09A886694C2C4ED83"
+assert aead_dec(k_down, DEV_NODE + (7).to_bytes(2, "big") + (43).to_bytes(4, "big"), h2r, ct2r, tag2r) == ack
+assert hx(f10) == "4A161601246F28ABCD01000700000067002EE30D57CD2057BEDC44BEBC8352B1E9E308CCFE2203B96277D231D568C70F5670B1A3037C6EF4A6D97E5489E0920AEF4CB9E4859299B3512F492168033321"
 assert hx(f10) == DOC["V10_OUTER"]  # doc extraction (P1-5)
-print("V10 OK (downlink Relay: hub_boot/hub_seq outer, inner ACK bit6=1)")
+print("V10 OK (downlink Relay: hub_boot/hub_seq outer, inner ACK bit6=1, hub_seq=43)")
+
+# ---------- Vector 11 (new in v0.4.6): cold-start Rekey recovery (boot 3->4) ----------
+# The V7 reply was sent (boot=3, seq=0) but lost; the device then cold-starts
+# (boot=4). Per section 8.6 item 3 the reply is RECOMPUTED in the current
+# boot/seq space: new-epoch key derived from the current frame-header boot,
+# rekey_hmac recomputed with that key; rekey_nonce and the rest of the CBOR
+# are unchanged. The hub trial-decrypts by the boot in the received header.
+k_up_b4, _ = session_key(0, 4, epoch=1)
+assert hx(k_up_b4) == "422A328AAB6D8BFCFE5681E9906BDB9F"  # DeepSeek's independent recompute
+# step 1: one business frame first (heartbeat, boot=4, seq=0) -- it occupies 0.
+hb_cbor = cbor2.dumps({0: 0, 1: 26, 2: {17: 85, 18: -65, 19: 102, 16: 0}, 3: 0}, canonical=True)
+assert hx(hb_cbor) == "A4000001181A02A410001118551238401318660300"
+hb = hdr(0x13, 0x00, DEV_NODE, 4, 0, len(hb_cbor))
+cthb, taghb = aead_enc(k_up_b4, DEV_NODE + (4).to_bytes(2, "big") + (0).to_bytes(4, "big"), hb, hb_cbor)
+fhb = hb + cthb + taghb
+assert aead_dec(k_up_b4, DEV_NODE + (4).to_bytes(2, "big") + (0).to_bytes(4, "big"), hb, cthb, taghb) == hb_cbor
+assert hx(fhb) == "4A130001246F28ABCDEF0004000000000015AF2D8EF2C91BF89B591143CE68FD479FEA0B9350FA7436A1498ED1269FF76B7497104BD38B"
+assert hx(fhb) == DOC["V11_BUS"]  # doc extraction (P1-5)
+# step 2: recompute the reply HMAC with the boot=4 key (not the boot=3 key).
+hmac11 = hmac_mod.new(k_up_b4, b"rk-ok" + EPOCH_NEW.to_bytes(2, "big") + RK_NONCE, hashlib.sha256).digest()[:16]
+assert hx(hmac11) == "3CC37183F495041E5B3E25334D3A7748"
+assert hx(hmac11) == DOC["V11_HMAC"]  # doc extraction (P1-5)
+rep11 = bytes.fromhex("A4000001184502A2181A01181C50") + hmac11 + bytes.fromhex("0300")
+assert len(rep11) == 32
+assert rep11[:14] == rk_rep_cbor[:14] and rep11[30:] == rk_rep_cbor[30:]  # only the HMAC differs
+h11 = hdr(0x13, 0x08, DEV_NODE, 4, 1, len(rep11))
+ct11, tag11 = aead_enc(k_up_b4, DEV_NODE + (4).to_bytes(2, "big") + (1).to_bytes(4, "big"), h11, rep11)
+f11 = h11 + ct11 + tag11
+assert aead_dec(k_up_b4, DEV_NODE + (4).to_bytes(2, "big") + (1).to_bytes(4, "big"), h11, ct11, tag11) == rep11
+try:  # the boot=3 key must NOT decrypt a boot=4 frame (this is the v0.4.5 bug)
+    aead_dec(k_up_new, DEV_NODE + (4).to_bytes(2, "big") + (1).to_bytes(4, "big"), h11, ct11, tag11)
+    raise AssertionError("boot=3 key must not decrypt V11 resend")
+except Exception as e:
+    assert "InvalidTag" in type(e).__name__ or "tag" in str(e).lower()
+assert hx(f11) == "4A130801246F28ABCDEF00040000000100203CB5CD4AA1811599E786174E94FDCED508F38C542F29E42EA05FFCB73C54DCB0B912530D158760C0401C163A9F3798F3"
+assert hx(f11) == DOC["V11_RES"]  # doc extraction (P1-5)
+# step 3: hub converges and ACKs with peer_epoch=1, new SessionKey_Down.
+ack11 = bytes.fromhex("000000010004000000010000")  # ack_seq=1, ack_boot=4, RECEIVED, err=0, peer_epoch=1, ch=0, len=0
+h11a = hdr(0x14, 0x10, DEV_NODE, 7, 104, len(ack11))
+ct11a, tag11a = aead_enc(k_down_new, DEV_NODE + (7).to_bytes(2, "big") + (104).to_bytes(4, "big"), h11a, ack11)
+f11a = h11a + ct11a + tag11a
+assert aead_dec(k_down_new, DEV_NODE + (7).to_bytes(2, "big") + (104).to_bytes(4, "big"), h11a, ct11a, tag11a) == ack11
+assert hx(f11a) == "4A141001246F28ABCDEF000700000068000C167CC855065E623236290442A7710958AFF19C3E3CB861479D7AD3B8"
+assert hx(f11a) == DOC["V11_ACK"]  # doc extraction (P1-5)
+print("V11 OK (cold-start Rekey recovery: boot=4 key, HMAC recomputed, peer_epoch=1)")
+
+# ---------- Vector 12 (new in v0.4.6): CRL serialization + Ed25519 signature ----------
+# Pins section 13: big-endian fixed-width fields, entry values as fixed-length
+# CBOR bstr (NOT uint), entry[i] itself is the deterministic CBOR map.
+ca12_priv = Ed25519PrivateKey.from_private_bytes(bytes(range(0x40, 0x60)))
+ca12_pub = ca12_priv.public_key().public_bytes_raw()
+assert hx(ca12_pub) == DOC["V12_PUB"]  # doc extraction (P1-5)
+assert hx(ca12_pub) == "2543B92FF1095511476ADC8369DB6DDC933665A11978DDA1404EE1066CA9559D"
+issuer12 = hashlib.sha256(ca12_pub).digest()[:4]
+assert hx(issuer12) == "03396219"
+entry12_0 = bytes.fromhex("A3") + bytes([0x00]) + bytes.fromhex("44") + bytes.fromhex("00000001") + bytes([0x01]) + bytes.fromhex("48") + bytes.fromhex("0000000000000001") + bytes([0x02]) + bytes.fromhex("48") + bytes.fromhex("00000000000000FF")
+entry12_1 = bytes.fromhex("A1") + bytes([0x03]) + bytes.fromhex("50") + bytes.fromhex("00112233445566778899AABBCCDDEEFF")
+assert len(entry12_0) == 27 and len(entry12_1) == 19
+crl12_body = (1).to_bytes(4, "big") + issuer12 + (2).to_bytes(2, "big") + entry12_0 + entry12_1
+assert len(crl12_body) == 56
+assert hx(crl12_body) == DOC["V12_BODY"]  # doc extraction (P1-5)
+assert hx(crl12_body) == "00000001033962190002A300440000000101480000000000000001024800000000000000FFA1035000112233445566778899AABBCCDDEEFF"
+sig12 = ca12_priv.sign(crl12_body)
+assert hx(sig12) == DOC["V12_SIG"]  # doc extraction (P1-5)
+assert hx(sig12) == "B2A295373BD26D0516BB36CB6ACB2D2BF2EF7C0BA67346D39DFE94D21E8473B0C3C0F26F9AEAE329389C28AFB7C539325424B2180967665558539C727B1EAB0F"
+ca12_priv.public_key().verify(sig12, crl12_body)
+# negative test: flipping any byte of crl_body must fail verification.
+bad12 = bytearray(crl12_body); bad12[10] ^= 0x01
+try:
+    ca12_priv.public_key().verify(sig12, bytes(bad12))
+    raise AssertionError("tampered crl_body must not verify")
+except Exception as e:
+    assert "InvalidSignature" in type(e).__name__ or "signature" in str(e).lower()
+print("V12 OK (CRL body 56B, Ed25519 signature verifies, tamper fails)")
 
 # ---------- CBOR examples: all 29 events + Discover ----------
 def ex(obj):
@@ -661,5 +773,5 @@ for name, ev, level, data in EVENTS:
     print(f"{name:15s} ev={ev:2d}  {ex(obj)}  ({len(cbor2.dumps(obj, canonical=True))}B)")
 disc = {0: 0, 1: "RD-01", 2: 102, 3: {0: True, 1: True, 2: False, 3: True, 4: 1}}
 print("Discover radar:", ex(disc), f"({len(cbor2.dumps(disc, canonical=True))}B)")
-print("\nALL V1-V10 LITERAL ASSERTIONS PASSED (spec bytes are pinned; flip any published byte and this run fails)")
+print("\nALL V1-V12 LITERAL ASSERTIONS PASSED (spec bytes are pinned; flip any published byte and this run fails)")
 print("DOC EXTRACTION OK: computed values match the .md text (edit the doc and this run fails)")
