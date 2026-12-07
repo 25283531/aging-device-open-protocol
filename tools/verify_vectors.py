@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AJP1 wire-spec v0.4.7 test vectors -- independent reproduction.
+"""AJP1 wire-spec v0.4.8 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V12 reproduce byte-for-byte
@@ -26,12 +26,15 @@ Changes vs v0.4.3 (v4 script):
   V10 inner hub_seq 42->43, closing the GCM nonce-reuse leak); new V11
   (cold-start Rekey recovery, boot 3->4) and V12 (CRL serialization + Ed25519).
 - v0.4.7 (ChatGPT P1-2): DOC extraction extended to ALL published sub-fields
-  (113 values: V2 payload; V4/V6 every intermediate incl. S/PREFIX/transcript/
+  (114 values: V2 payload; V4/V6 every intermediate incl. S/PREFIX/transcript/
   M1/M1b/M2/M2b/K_HS/FK/Finished/DeviceKey/M3/M4/ct/tag; V5 relay key+header;
   V6 SPAKE2+ points/TT/K_main/confirm + wrong-password K_shared from section
   15.8; V7 keys/HMACs/CBORs/ct/tag; V8/V9/V10/V11 payloads/headers/ct/tag;
   V10 relay down key; V11 boot-4 key + heartbeat CBOR; V12 entries).
   V9 recomputed (ack_seq 0->100, ct differs 1B, tag recomputed).
+- v0.4.8 (ChatGPT P1-3): docstring said 113 values; the DOC dict actually
+  extracts 114 (V6 has 24 intermediates, not 23). Number corrected; no
+  vector changed, no extraction logic changed.
   NOTE: the V3 beacon payload (06 00 07) and the full 205B beacon frame are NOT
   published as hex in the .md (only cert/header/signature are), so they stay
   pinned by the literal assert + their extracted components.
