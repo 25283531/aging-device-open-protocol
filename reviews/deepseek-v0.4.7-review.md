@@ -13,3 +13,4 @@ FLAG: V9 1B DIFF CONFIRM——载荷第 4 字节 `0x00`→`0x64`，GCM CTR 下 `
 FLAG: §4.1「同一 key_epoch 内」CONFIRM——不能删。该句是全文唯一把「比较」限定在同一 epoch 的句子；上一句只定义基线的存储作用域与置空时机，不约束比较动作。删掉后句子变成按设备的 `boot` 倒退判定，REPAIRING 回滚到旧配对（`key_epoch` 不变或倒退）时重建不了基线，v0.4.6 P0-1 的死锁原样回来。
 NOTE: 未跑仓库脚本得结论：V1-V3/V5-V12 由我从 `.md` 正则抽值自建实现复算（HKDF、AES-GCM 双向、Ed25519、CRL 线序化），76 条断言全过；6 处翻转公布字节（V9 ct/tag/payload、V8 ACK、V11 HMAC、V12 body）实测 exit 1。V4/V6 本轮未改，只跑仓库脚本 exit 0；仓库脚本 v8 我也做了 4 处文档翻转（V9 ct/tag/payload、V8 ct），均 exit 1，其「114 值」抽值声明成立。
 Q: 回绕场景你们原本预期走哪条？若预期 Rekey，则必须加音箱侧回绕判定（P0-2 的 FIX）；若预期重配对，则 §3.3 的「Rekey 或」应删，并同步 §4.2「Rekey 优先（无需物理接触）」的适用边界。
+Q: §4.1 正文没有「旧 epoch 帧一律拒绝」这句话（只有「同一 key_epoch 内 boot 倒退 → 拒绝」与「基线置空」）；该措辞只出现在本轮 CTX 的括号里（`old-epoch frames always rejected`）。若 ChatGPT P0-1 是基于 CTX 摘要而非正文，则该 P0 可只改 CTX 摘要，不动 §4.1——请复核后决定，别为一句摘要改出一条与 §8.6 旧钥保留相撞的新规则。
