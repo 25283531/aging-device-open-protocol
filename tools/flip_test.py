@@ -19,14 +19,15 @@ somewhere later on the line" rule overcounts 4 non-label lines (15.4 M2
 pubkey note, 15.13 CRL common-input line, 15.13 map(3)/map(1) decompositions)
 because the hex does not directly follow the colon.
 
-Expected classification (spec section 16, v0.4.12): 155 lines with >=8 hex
+Expected classification (spec section 16, v0.4.13): 155 lines with >=8 hex
 = 139 label:HEX lines (every string caught) + 16 non-label lines (13 lines
 whose every string is uncaught: 2 map decompositions + 11 prose lines; 3
 lines with at least one caught string: 15.8 wrong-password line, 15.11 relay
 common-input line, 15.13 CRL common-input line). 170 strings flipped, 27
 uncaught, all in the 13 exit-0 lines' duplicate copies or map decompositions
 (the V13 common-input line's rekey_nonce is a repeat of the V7 published
-value).
+value). No vector changed in v0.4.13, so the classification is unchanged
+from v0.4.12.
 
 The spec file is read and written as BYTES (v0.4.12, DeepSeek P1-2): the
 old text-mode read/write silently converted CRLF to LF on Linux while the
@@ -34,6 +35,13 @@ old text-mode read/write silently converted CRLF to LF on Linux while the
 passed. The restore is now verified byte-for-byte against the original
 bytes. If verify_vectors.py fails to import (e.g. cbor2 missing after a
 VM restart), the run aborts instead of reporting false "caught" results.
+
+Baseline check (v0.4.13, ChatGPT P1-2 + DeepSeek FLAG): before flipping
+anything, the unmodified script is run once and must exit 0. Without this,
+a script that was already broken would make every flip "fail" and the tool
+would report all label lines as caught (the section 16 count check would
+eventually catch a global failure, but only after 170 wasted runs and
+without saying the script was broken from the start).
 """
 import glob
 import os
@@ -72,6 +80,23 @@ def main():
     repo = os.path.dirname(os.path.dirname(os.path.abspath(path)))
     orig_bytes = open(path, "rb").read()
     orig = orig_bytes.decode("utf-8")
+    # baseline check (v0.4.13): the unmodified script must exit 0 before any
+    # flip, so a pre-existing breakage is not misread as "every flip caught".
+    base = subprocess.run(
+        [sys.executable, "tools/verify_vectors.py"],
+        cwd=repo, capture_output=True, text=True)
+    if "ModuleNotFound" in base.stderr or "No module named" in base.stderr:
+        raise SystemExit(
+            "baseline verify_vectors.py failed to import (%s); "
+            "reinstall with: pip install --break-system-packages "
+            "cbor2 cryptography" % base.stderr.strip().splitlines()[-1])
+    if base.returncode != 0:
+        print("FAIL: baseline verify_vectors.py exits %d on the unmodified doc; "
+              "fix it before flipping" % base.returncode)
+        tail = base.stderr.strip().splitlines()
+        if tail:
+            print("  last stderr line: %s" % tail[-1])
+        sys.exit(1)
     lines = orig.split("\n")
     s15 = next(i for i, ln in enumerate(lines) if ln.startswith("## 15. "))
     end = next(i for i, ln in enumerate(lines) if ln.startswith("## 16. "))

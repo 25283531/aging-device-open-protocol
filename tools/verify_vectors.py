@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""AJP1 wire-spec v0.4.12 test vectors -- independent reproduction.
+r"""AJP1 wire-spec v0.4.13 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V13 reproduce byte-for-byte
@@ -81,6 +81,9 @@ Changes vs v0.4.3 (v4 script):
   V7 published value). Docstring made raw
   (r-prefix): the label:HEX regex in it uses single backslashes, which a plain
   docstring warns on (SyntaxWarning) and mis-renders (backslash-n becomes a real newline).
+- v0.4.13: no vector changed; flip_test.py gains a baseline exit-0 check
+  (run the unmodified verify script once before flipping, abort if it is
+  not exit 0). DOC still 143; flip classification still 155/139/170/27.
 Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """
 import hashlib, hmac as hmac_mod, sys
