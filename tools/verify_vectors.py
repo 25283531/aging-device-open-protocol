@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AJP1 wire-spec v0.4.11 test vectors -- independent reproduction.
+r"""AJP1 wire-spec v0.4.12 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V13 reproduce byte-for-byte
@@ -70,6 +70,17 @@ Changes vs v0.4.3 (v4 script):
   non-label lines (15.4 M2 pubkey note, 15.13 CRL common-input line, 15.13
   map(3)/map(1) decompositions) because the hex does not directly follow the
   colon.
+- v0.4.12 (DeepSeek P1-4): V13 pre-wrap frame is now the Rekey reply (0x45,
+  66B) instead of a fall Data -- the new epoch's first authenticated frame
+  must be the reply (seq=0), not a Data with seq=0. DOC extraction extended
+  to the reply HMAC + reply CBOR (143 values total). Flip classification
+  re-measured for v0.4.12: 155 lines with >=8 hex = 139 label:HEX lines
+  all exit 1 + 16 non-label lines (13 all-strings exit 0 + 3 with an exit-1
+  string); 170 strings flipped, 27 uncaught, all duplicate copies or map
+  decompositions (the V13 common-input line's rekey_nonce is a repeat of the
+  V7 published value). Docstring made raw
+  (r-prefix): the label:HEX regex in it uses single backslashes, which a plain
+  docstring warns on (SyntaxWarning) and mis-renders (backslash-n becomes a real newline).
 Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """
 import hashlib, hmac as hmac_mod, sys
@@ -384,7 +395,9 @@ DOC = {
   "V12_ISSUER": _grab(_sec(13), r"issuer_key_id \(4B\): ([0-9A-F]{8})"),
   # V13 (section 15.14)
   "V13_PRE_KEY": _grab(_sec(14), r"SessionKey_Up \(boot=0xFF05, epoch=1\): ([0-9A-F]{32})"),
-  "V13_PRE_FRAME": _grab(_sec(14), r"pre-wrap frame \(48B\): ([0-9A-F]+)"),
+  "V13_PRE_HMAC": _grab(_sec(14), r"HMAC rep\s+: ([0-9A-F]{32})"),
+  "V13_PRE_CBOR": _grab(_sec(14), r"rep CBOR \(32B\): ([0-9A-F]+)"),
+  "V13_PRE_FRAME": _grab(_sec(14), r"pre-wrap frame \(66B\): ([0-9A-F]+)"),
   "V13_POST_KEY": _grab(_sec(14), r"SessionKey_Up \(boot=0x0100, epoch=1\): ([0-9A-F]{32})"),
   "V13_POST_FRAME": _grab(_sec(14), r"post-wrap frame \(48B\): ([0-9A-F]+)"),
   # common inputs (section 15 preamble, before 15.1)
@@ -1029,17 +1042,35 @@ except Exception as e:
 print("V12 OK (CRL body 56B, Ed25519 signature verifies, tamper fails)")
 
 # ---------- V13: post-wrap first frame with WRAP bit (epoch=1) ----------
-# Epoch 1 opened by preventive Rekey at boot 0xFF00; epoch's first frame
-# boot=0xFF05 (guard 0xFF05 > 0x00FF); 256+ cold starts later, the first
-# successful uplink after wraparound is boot=0x0100 with WRAP=1.
+# Epoch 1 opened by preventive Rekey at boot 0xFF00; the epoch's first
+# authenticated frame is the Rekey REPLY (0x45) at boot=0xFF05 (guard
+# 0xFF05 > 0x00FF, seq=0, flags 0x00) -- a fall Data with seq=0 cannot be the
+# epoch's first frame (it would follow the reply at seq>=1). 256+ cold
+# starts later, the first successful uplink after wraparound is boot=0x0100
+# with WRAP=1 (a fall Data, flags 0x2E).
 k13_pre, _ = session_key(0, 0xFF05, epoch=1)
 k13_post, _ = session_key(0, 0x0100, epoch=1)
 assert hx(k13_pre) == DOC["V13_PRE_KEY"]  # doc extraction (v0.4.11)
 assert hx(k13_post) == DOC["V13_POST_KEY"]  # doc extraction (v0.4.11)
-h13_pre = hdr(0x13, 0x0E, DEV_NODE, 0xFF05, 0, len(cbor_fall))
+# pre-wrap frame: Rekey reply (same construction as V7, reusing its nonce).
+# reply HMAC: HMAC-SHA256(new Key_Up, "rk-ok" || epoch_new || nonce)[:16]
+rk_hmac_rep13 = hmac_mod.new(k13_pre, b"rk-ok" + (1).to_bytes(2, "big") + RK_NONCE, hashlib.sha256).digest()[:16]
+assert hx(rk_hmac_rep13) == DOC["V13_PRE_HMAC"]  # doc extraction (v0.4.12)
+# reply CBOR: {0:0, 1:0x45, 2:{26:epoch_new, 28:hmac}, 3:0} (32B)
+rk_rep_cbor13 = cbor2.dumps({0: 0, 1: 0x45, 2: {26: 1, 28: rk_hmac_rep13}, 3: 0}, canonical=True)
+assert len(rk_rep_cbor13) == 32
+assert hx(rk_rep_cbor13) == DOC["V13_PRE_CBOR"]  # doc extraction (v0.4.12)
+h13_pre = hdr(0x13, 0x00, DEV_NODE, 0xFF05, 0, len(rk_rep_cbor13))
 nonce13_pre = DEV_NODE + (0xFF05).to_bytes(2, "big") + (0).to_bytes(4, "big")
-ct13_pre, tag13_pre = aead_enc(k13_pre, nonce13_pre, h13_pre, cbor_fall)
-assert hx(h13_pre + ct13_pre + tag13_pre) == DOC["V13_PRE_FRAME"]  # doc extraction (v0.4.11)
+ct13_pre, tag13_pre = aead_enc(k13_pre, nonce13_pre, h13_pre, rk_rep_cbor13)
+assert hx(h13_pre + ct13_pre + tag13_pre) == DOC["V13_PRE_FRAME"]  # doc extraction (v0.4.12)
+# the reply decrypts with the new epoch-1 key; the old epoch-0 key must not
+assert aead_dec(k13_pre, nonce13_pre, h13_pre, ct13_pre, tag13_pre) == rk_rep_cbor13
+try:
+    aead_dec(session_key(0, 0xFF05, epoch=0)[0], nonce13_pre, h13_pre, ct13_pre, tag13_pre)
+    raise AssertionError("old epoch key must not decrypt the V13 reply")
+except Exception as e:
+    assert "InvalidTag" in type(e).__name__ or "tag" in str(e).lower()
 h13_post = hdr(0x13, 0x2E, DEV_NODE, 0x0100, 0, len(cbor_fall))
 nonce13_post = DEV_NODE + (0x0100).to_bytes(2, "big") + (0).to_bytes(4, "big")
 ct13_post, tag13_post = aead_enc(k13_post, nonce13_post, h13_post, cbor_fall)
@@ -1047,7 +1078,7 @@ assert hx(h13_post + ct13_post + tag13_post) == DOC["V13_POST_FRAME"]  # doc ext
 # WRAP bit is inside the 18B header (AAD): same frame with WRAP=0 must tag differently.
 _, tag13_nowrap = aead_enc(k13_post, nonce13_post, hdr(0x13, 0x0E, DEV_NODE, 0x0100, 0, len(cbor_fall)), cbor_fall)
 assert tag13_nowrap != tag13_post
-print("V13 OK (pre-wrap frame boot=0xFF05 WRAP=0; post-wrap frame boot=0x0100 WRAP=1; WRAP bound to tag)")
+print("V13 OK (pre-wrap Rekey reply boot=0xFF05 WRAP=0; post-wrap frame boot=0x0100 WRAP=1; WRAP bound to tag)")
 
 # ---------- CBOR examples: all 29 events + Discover ----------
 def ex(obj):

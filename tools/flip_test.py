@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 r"""AJP1 flip test -- per-string tamper test over the wire spec's section 15.
 
-Usage:  python3 tools/flip_test.py   # exit 0 = classification matches the
-                                     # numbers claimed in the spec section 16
+Usage:  python3 tools/flip_test.py   # exit 0 = the measured classification
+                                     # matches the numbers claimed in the spec
+                                     # section 16 AND every label:HEX string
+                                     # is caught (exit 1 otherwise)
 
 Method (v0.4.11, per-string scope): for every section-15 line that contains
 at least 8 consecutive hex characters, flip EACH hex run (>=8 chars) one at
@@ -17,15 +19,20 @@ somewhere later on the line" rule overcounts 4 non-label lines (15.4 M2
 pubkey note, 15.13 CRL common-input line, 15.13 map(3)/map(1) decompositions)
 because the hex does not directly follow the colon.
 
-Expected classification (spec section 16): 153 lines with >=8 hex = 137
-label:HEX lines (every string caught) + 16 non-label lines (13 lines whose
-every string is uncaught: 2 map decompositions + 11 prose lines; 3 lines
-with at least one caught string: 15.8 wrong-password line, 15.11 relay
-common-input line, 15.13 CRL common-input line). 167 strings flipped, 26
-uncaught, all in the 13 exit-0 lines' duplicate copies or map decompositions.
+Expected classification (spec section 16, v0.4.12): 155 lines with >=8 hex
+= 139 label:HEX lines (every string caught) + 16 non-label lines (13 lines
+whose every string is uncaught: 2 map decompositions + 11 prose lines; 3
+lines with at least one caught string: 15.8 wrong-password line, 15.11 relay
+common-input line, 15.13 CRL common-input line). 170 strings flipped, 27
+uncaught, all in the 13 exit-0 lines' duplicate copies or map decompositions
+(the V13 common-input line's rekey_nonce is a repeat of the V7 published
+value).
 
-The spec file is restored byte-for-byte after every flip; a mismatch aborts
-the run. If verify_vectors.py fails to import (e.g. cbor2 missing after a
+The spec file is read and written as BYTES (v0.4.12, DeepSeek P1-2): the
+old text-mode read/write silently converted CRLF to LF on Linux while the
+"restored identical" check (which compared newline-normalised text) still
+passed. The restore is now verified byte-for-byte against the original
+bytes. If verify_vectors.py fails to import (e.g. cbor2 missing after a
 VM restart), the run aborts instead of reporting false "caught" results.
 """
 import glob
@@ -36,6 +43,16 @@ import sys
 
 HEX = re.compile(r"[0-9A-F]{8,}")
 LABEL = re.compile(r"^\s*[^:`\n]{1,60}:\s*[0-9A-F]{8,}")
+# section 16 claim, parsed from the wire doc itself (so a stale claim fails
+# loudly instead of passing silently)
+CLAIM = {
+    "total": re.compile(r"含 ≥8 hex 的行共 (\d+) 行"),
+    "label": re.compile(r"= (\d+) 个标签行"),
+    "nonlabel": re.compile(r"\+ (\d+) 个非标签行"),
+    "all0": re.compile(r"(\d+) 行逐串全 exit 0"),
+    "some1": re.compile(r"(\d+) 行有串 exit 1"),
+    "strings": re.compile(r"逐串翻转共 (\d+) 串、(\d+) 串未捕获"),
+}
 
 
 def wire_path():
@@ -53,7 +70,8 @@ def wire_path():
 def main():
     path = wire_path()
     repo = os.path.dirname(os.path.dirname(os.path.abspath(path)))
-    orig = open(path, encoding="utf-8").read()
+    orig_bytes = open(path, "rb").read()
+    orig = orig_bytes.decode("utf-8")
     lines = orig.split("\n")
     s15 = next(i for i, ln in enumerate(lines) if ln.startswith("## 15. "))
     end = next(i for i, ln in enumerate(lines) if ln.startswith("## 16. "))
@@ -70,12 +88,12 @@ def main():
             old = m.group(0)
             new = ("1" if old[0] != "1" else "0") + old[1:]
             lines[i] = lines[i][:m.start()] + new + lines[i][m.end():]
-            open(path, "w", encoding="utf-8").write("\n".join(lines))
+            open(path, "wb").write("\n".join(lines).encode("utf-8"))
             r = subprocess.run(
                 [sys.executable, "tools/verify_vectors.py"],
                 cwd=repo, capture_output=True, text=True)
             if "ModuleNotFound" in r.stderr or "No module named" in r.stderr:
-                open(path, "w", encoding="utf-8").write(orig)
+                open(path, "wb").write(orig_bytes)
                 raise SystemExit(
                     "verify_vectors.py failed to import (%s); "
                     "reinstall with: pip install --break-system-packages "
@@ -85,23 +103,63 @@ def main():
             if r.returncode == 0:
                 uncaught.append((i + 1, j, old[:20], "label" if is_label else "non-label"))
             lines[i] = orig.split("\n")[i]
-            open(path, "w", encoding="utf-8").write("\n".join(lines))
+            open(path, "wb").write("\n".join(lines).encode("utf-8"))
         line_results[i + 1] = (is_label, codes)
-    assert open(path, encoding="utf-8").read() == orig, "doc restore mismatch"
+    # byte-for-byte restore check (not newline-normalised text)
+    open(path, "wb").write(orig_bytes)
+    if open(path, "rb").read() != orig_bytes:
+        print("FAIL: doc restore mismatch (bytes differ)")
+        sys.exit(1)
     label_lines = [n for n, (lab, _) in line_results.items() if lab]
     nonlabel = [n for n, (lab, _) in line_results.items() if not lab]
     nonlabel_all0 = [n for n in nonlabel if all(c == 0 for c in line_results[n][1])]
     nonlabel_some1 = [n for n in nonlabel if any(c == 1 for c in line_results[n][1])]
     label_bad = [n for n in label_lines if any(c == 0 for c in line_results[n][1])]
-    print(f"lines with >=8 hex: {len(line_results)}")
-    print(f"label:HEX lines: {len(label_lines)}, of which any string exit 0: {label_bad}")
-    print(f"non-label lines: {len(nonlabel)} = all-strings-exit-0: {len(nonlabel_all0)} + some-string-exit-1: {len(nonlabel_some1)}")
+    measured = {
+        "total": len(line_results),
+        "label": len(label_lines),
+        "nonlabel": len(nonlabel),
+        "all0": len(nonlabel_all0),
+        "some1": len(nonlabel_some1),
+        "strings": total_strings,
+        "uncaught": len(uncaught),
+    }
+    print(f"lines with >=8 hex: {measured['total']}")
+    print(f"label:HEX lines: {measured['label']}, of which any string exit 0: {label_bad}")
+    print(f"non-label lines: {measured['nonlabel']} = all-strings-exit-0: {measured['all0']} + some-string-exit-1: {measured['some1']}")
     print(f"non-label all-exit-0 lines: {nonlabel_all0}")
     print(f"non-label some-exit-1 lines: {nonlabel_some1}")
-    print(f"total hex strings flipped: {total_strings}, uncaught (exit 0): {len(uncaught)}")
+    print(f"total hex strings flipped: {measured['strings']}, uncaught (exit 0): {measured['uncaught']}")
     for ln, j, s, kind in uncaught:
         print(f"  UNCAUGHT L{ln} str#{j} [{kind}]: {s}...")
-    print("doc restored identical")
+    print("doc restored identical (bytes)")
+    # exit contract (v0.4.12, DeepSeek P1-2): a label line whose string is
+    # uncaught, or any measured count differing from the section 16 claim,
+    # is a failure -- the tool must not exit 0 on a broken classification.
+    sec16 = orig[orig.find("## 16. "):]
+    claimed = {}
+    for k, pat in CLAIM.items():
+        m = pat.search(sec16)
+        if not m:
+            print(f"FAIL: section 16 claim not parseable for {k}")
+            sys.exit(1)
+        if k == "strings":
+            claimed["strings"] = int(m.group(1))
+            claimed["uncaught"] = int(m.group(2))
+        else:
+            claimed[k] = int(m.group(1))
+    bad = []
+    if label_bad:
+        bad.append(f"label lines with an uncaught string: {label_bad}")
+    for k in ("total", "label", "nonlabel", "all0", "some1", "strings", "uncaught"):
+        if measured[k] != claimed[k]:
+            bad.append(f"{k}: measured {measured[k]} != section 16 claim {claimed[k]}")
+    if bad:
+        print("FAIL: classification does not match section 16:")
+        for b in bad:
+            print(f"  {b}")
+        sys.exit(1)
+    print("classification matches section 16")
 
 
 if __name__ == "__main__":
