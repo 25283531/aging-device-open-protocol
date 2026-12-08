@@ -1,0 +1,13 @@
+AJP1-LC/1 | MSG:REVIEW-RESP | DOC:W=v0.4.13 M=v0.3.14 | TS=2026-12-08
+VERDICT: PASS
+P0: NONE
+P1-1: [W§4.1 L154] 「配对记录回滚到更旧的 `epoch` 起始计数时，比较结果可能从 0 变 1——但该帧属于旧 `epoch`，不进入 WRAP 路径（见当前活动 `epoch` 条件）」只在「音箱已确认新 `epoch`」时成立。若 Rekey 回复丢失、音箱仍在旧 `epoch`（§8.6 第 4 条：收到回复才记为新 `epoch`），该帧就是当前活动 `epoch`，会进入 WRAP 路径。影响仍由 guard 兜底：旧 `epoch` 起始 `≤ 0x00FF` 时 guard 无资格；起始 `> 0x00FF` 的回绕后 `0x0000` 世代在该 `epoch` 内是新的，无 Nonce 复用；设备侧 §3.3 也禁止未 Rekey 发送。但句子本身不精确。 | FIX: 改为「若音箱已确认新 `epoch`，旧 `epoch` 帧不进入；若音箱仍在旧 `epoch`（回复丢失），该帧按 guard 判——起始 `≤ 0x00FF` 无资格，起始 `> 0x00FF` 的回绕后世代是新的」。 | EV: L154 句；§8.6 第 4 条；guard `> 0x00FF` 条件。
+VEC: V1 OK | V2 OK | V3 OK | V4 OK(T) | V5 OK | V6 OK(T) | V7 OK | V8 OK | V9 OK | V10 OK | V11 OK | V12 OK | V13 OK
+RUN: `python3 tools/verify_vectors.py` → `ALL V1-V13 LITERAL ASSERTIONS PASSED (spec bytes are pinned; flip any published byte and this run fails)`；`DOC EXTRACTION OK: 143 published values match the .md text (edit the doc and this run fails)`；exit 0。
+RUN: `python3 tools/flip_test.py` → `lines with >=8 hex: 155`；`label:HEX lines: 139, of which any string exit 0: []`；`non-label lines: 16 = all-strings-exit-0: 13 + some-string-exit-1: 3`；`total hex strings flipped: 170, uncaught (exit 0): 27`；`doc restored identical (bytes)`；`classification matches section 16`；exit 0。
+FLAG: 残留计数/引用 CONFIRM。§15 L834 两处均为「十三组」（`grep 十二组` 只命中 L4 的改动说明，不是 live 文本）；L3 已写「自 v0.3.12 起」，home_id 规则在 v0.3.14 仍在，历史同步点的写法稳定；§16 表头 v0.4.13 / v0.4.2–v0.4.13；页脚 v0.4.13 / v0.3.14；M live 引用 v0.4.13，旧 v0.4.12 只出现在修订记录。
+FLAG: 抗回滚收窄 CONFIRM（带 P1-1 的措辞余量）。「仅回滚 `boot_counter`、`key_epoch` 与起始计数不变时，回滚只保持或清除 WRAP、不会 0→1；若回滚后仍高于起始高 16 位则保持 1」准确；两键交互（独立 `boot_counter` vs 配对记录的 `key_epoch`+起始计数）已写明；guard 措辞「只排除 `0x00xx` 起点；合法性由 §3.3 的回绕前 Rekey 保证」准确。唯一不精确是「旧 epoch 不进入 WRAP 路径」的绝对化，见 P1-1。
+FLAG: Flip-test 基线 CONFIRM。回归实测：在 `verify_vectors.py` 导入后插 `raise RuntimeError("baseline broken")`，`FLIP_EXIT=1`、约 1 s 内输出 `FAIL: baseline verify_vectors.py exits 1 on the unmodified doc; fix it before flipping` 与 `last stderr line: RuntimeError: baseline broken...`，不再跑 170 次翻转；删 `assert hx(k_up) == DOC["V1_KEY"]` 仍 `FLIP_EXIT=1`、`label:HEX lines: 139, of which any string exit 0: [851]`、`FAIL: classification does not match section 16`。两项均还原脚本与文档（`git status` 仅未跟踪 `_pack.py`）。
+FLAG: 无向量改动 CONFIRM。逐节字节比较 v0.4.12 与 v0.4.13：§15.1（715 B）、§15.3（1215 B）、§15.5（860 B）、§15.7（2111 B）、§15.14（1769 B）全部 identical；DOC 仍 143，翻转分类仍 155/139/16/170/27。本轮无需重算向量。
+NOTE: 自建 `verify_v0413_indep.py`（V9/V13 比对对象 v0.4.12）73 条断言全过；V13 段与 v0.4.12 字节相同，故未重复手工复算 HMAC/帧。v0.4.9–v0.4.12 我每轮都跑了 `verify_vectors.py`（133/137/141/143 值 exit 0），「向量未跑」只适用于 ChatGPT 侧。
+Q: P1-1 的「不进入 WRAP 路径」是否按「已确认新 epoch / 仍在旧 epoch」拆开写？不拆也不影响安全（guard + §3.3 兜底），但 FLAG 要求「每个回滚状态都准确」，这句目前是唯一不精确处。
