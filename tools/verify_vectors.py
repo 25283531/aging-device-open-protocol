@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AJP1 wire-spec v0.4.9 test vectors -- independent reproduction.
+"""AJP1 wire-spec v0.4.10 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V12 reproduce byte-for-byte
@@ -41,7 +41,15 @@ Changes vs v0.4.3 (v4 script):
   inputs DeviceKey/home_id from the section 15 preamble; plus the 3 standalone
   header lines the full flip test caught -- V1/V2/V8-resend headers, same
   two-representations drift class as the split ct/tag). Full flip test over all
-  section 15 label:HEX lines now exits 1 on every line.
+  section 15 label:HEX lines with >=16 hex exits 1 on every line (127 lines);
+  the 4 shorter label lines (8-12 hex) were still missed -- see v0.4.10.
+- v0.4.10 (DeepSeek P1-2): DOC extraction extended to the 4 remaining published
+  values (137 values total: common inputs hub_node/dev_node from the section 15
+  preamble; V12 crl_version/issuer_key_id decomposition lines). The flip test
+  is extended to every section-15 line with >=8 hex (148 lines): all 133
+  label:HEX lines exit 1; the 13 remaining exit-0 lines are 2 map-decomposition
+  lines and 11 prose lines whose values are already pinned on label lines.
+  The "0 漏网" claim is now scoped to the label:HEX set.
   NOTE: the V3 beacon payload (06 00 07) and the full 205B beacon frame are NOT
   published as hex in the .md (only cert/header/signature are), so they stay
   pinned by the literal assert + their extracted components.
@@ -355,14 +363,20 @@ DOC = {
   "V12_SIG":   _grab(_sec(13), r"signature \(64B\): ([0-9A-F]+)"),
   "V12_E0":    _grab(_sec(13), r"entry\[0\] \(27B\): ([0-9A-F]+)"),
   "V12_E1":    _grab(_sec(13), r"entry\[1\] \(19B\): ([0-9A-F]+)"),
+  "V12_VERSION": _grab(_sec(13), r"crl_version \(4B BE\): ([0-9A-F]{8})"),
+  "V12_ISSUER": _grab(_sec(13), r"issuer_key_id \(4B\): ([0-9A-F]{8})"),
   # common inputs (section 15 preamble, before 15.1)
   "COMMON_DEVICE_KEY": _grab(_PRE, r"DeviceKey : ([0-9A-F]{64})"),
   "COMMON_HOME_ID": _grab(_PRE,    r"home_id   : ([0-9A-F]{32})"),
+  "COMMON_HUB_NODE": _grab(_PRE,    r"hub_node  : ([0-9A-F]{12})"),
+  "COMMON_DEV_NODE": _grab(_PRE,    r"dev_node  : ([0-9A-F]{12})"),
 }
 print(f"spec doc: {_doc_path()} (extracted {len(DOC)} published values)")
 # doc extraction (v0.4.9): common inputs from the section 15 preamble
 assert hx(DEV_KEY) == DOC["COMMON_DEVICE_KEY"]
 assert hx(HOME) == DOC["COMMON_HOME_ID"]
+assert hx(HUB_NODE) == DOC["COMMON_HUB_NODE"]  # doc extraction (v0.4.10)
+assert hx(DEV_NODE) == DOC["COMMON_DEV_NODE"]  # doc extraction (v0.4.10)
 
 # ---------- Vector 1 (unchanged) ----------
 cbor_fall = cbor2.dumps({0: 0, 1: 3, 2: {0: 0, 1: 92}, 3: 3}, canonical=True)
@@ -966,13 +980,15 @@ ca12_pub = ca12_priv.public_key().public_bytes_raw()
 assert hx(ca12_pub) == DOC["V12_PUB"]  # doc extraction (P1-5)
 assert hx(ca12_pub) == "2543B92FF1095511476ADC8369DB6DDC933665A11978DDA1404EE1066CA9559D"
 issuer12 = hashlib.sha256(ca12_pub).digest()[:4]
-assert hx(issuer12) == "03396219"
+assert hx(issuer12) == DOC["V12_ISSUER"]  # doc extraction (v0.4.10)
 entry12_0 = bytes.fromhex("A3") + bytes([0x00]) + bytes.fromhex("44") + bytes.fromhex("00000001") + bytes([0x01]) + bytes.fromhex("48") + bytes.fromhex("0000000000000001") + bytes([0x02]) + bytes.fromhex("48") + bytes.fromhex("00000000000000FF")
 entry12_1 = bytes.fromhex("A1") + bytes([0x03]) + bytes.fromhex("50") + bytes.fromhex("00112233445566778899AABBCCDDEEFF")
 assert len(entry12_0) == 27 and len(entry12_1) == 19
 crl12_body = (1).to_bytes(4, "big") + issuer12 + (2).to_bytes(2, "big") + entry12_0 + entry12_1
 assert len(crl12_body) == 56
 assert hx(crl12_body) == DOC["V12_BODY"]  # doc extraction (P1-5)
+assert hx(crl12_body[:4]) == DOC["V12_VERSION"]  # doc extraction (v0.4.10): crl_version decomposition line
+assert hx(crl12_body[4:8]) == DOC["V12_ISSUER"]  # doc extraction (v0.4.10): issuer_key_id decomposition line
 assert hx(crl12_body) == "00000001033962190002A300440000000101480000000000000001024800000000000000FFA1035000112233445566778899AABBCCDDEEFF"
 sig12 = ca12_priv.sign(crl12_body)
 assert hx(sig12) == DOC["V12_SIG"]  # doc extraction (P1-5)
