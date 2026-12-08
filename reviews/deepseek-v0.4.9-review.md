@@ -1,0 +1,11 @@
+AJP1-LC/1 | MSG:REVIEW-RESP | DOC:W=v0.4.9 M=v0.3.10 | TS=2026-12-08
+VERDICT: PASS
+P0: NONE
+P1-1: [W§4.1 L154] 守卫落盘的锚点写成 `key_epoch`，但一次 Rekey 里该锚点有两次写入：音箱发请求前持久化 `epoch_new` 事务（§8.6 第 1 条）与收到回复后确认新 `epoch`（第 4 条），守卫值（首帧 `boot`）只有后者才知道。按前者实现（先写 `epoch_new` + 占位守卫）时，若回复帧处理后、守卫补写前掉电，重启后守卫仍为占位值（`≤ 0x00FF`）而基线已到 `0xFFxx`；回绕首帧 `boot=0x0000` 不被判回绕 → `0x08`（`ack_boot` 匹配）→ REPAIRING。设备侧「同理」更直接：设备收到请求时即提交 `key_epoch`（第 2 条），首条新 `epoch` 下行帧在其后，守卫不可能与 `key_epoch` 同一次落盘。 | FIX: 锚点改为「该 `epoch` 首条认证帧到达时，与该帧的基线和 §4.3 窗口同一次原子落盘；任何更早的 `key_epoch` 写入都不得写占位守卫——守卫缺失即视为未建立，由首帧建立」。 | EV: §8.6 第 1、2、4 条；L154 原句「回绕资格（该 `epoch` 首条认证帧的 `boot`）与 `key_epoch`、§4.3 重放窗口同一次原子落盘」。
+P1-2: [T:verify_vectors.py 文档串 / W L4 / W§16 L1156] 「全量翻转 0 漏网」仍不成立：§15 有 4 条 label:HEX 行不在 `DOC`，逐行翻转后脚本仍 exit 0——`hub_node : 246F28ABCDF0`、`dev_node : 246F28ABCDEF`（公共输入只补了 `DeviceKey`/`home_id`）、`crl_version (4B BE): 00000001`、`issuer_key_id (4B): 03396219`（V12 `crl_body` 的分解行，与 V1/V2 拆分 ct/tag 同属「两种表示漂移」）。另 `map(3)`/`map(1)` 两条分解行也未断言（非 label:HEX，按你的口径可不计）。 | FIX: 再补 4 个 `DOC` 键（`COMMON_HUB_NODE`/`COMMON_DEV_NODE`/`V12_VERSION`/`V12_ISSUER`），或删这 4 行；并把文档串与 L1156 的「0 漏网」收窄到实际集合（§15 含 ≥8 hex 的 148 行里 132 行 exit 1、16 行 exit 0，其中 4 行是 label:HEX、2 行是 map 分解、10 行是说明文字）。 | EV: 4 行各翻 1 字符实测 exit 0；V7 `HMAC rep`、V9 ct/tag、V11 hmac、V12 body 翻转均 exit 1。
+VEC: V1 OK | V2 OK | V3 OK | V4 OK(T) | V5 OK | V6 OK(T) | V7 OK | V8 OK | V9 OK | V10 OK | V11 OK | V12 OK
+FLAG: 前置条件 CONFIRM。旧 `epoch`（起始 `0x00xx`）首帧 `≤ 0x00FF` → 无回绕资格，重放其早年 `0x0080` 帧不再重建/重置窗口；合法回绕发生在预防性 Rekey 打开的 `0xFFxx` `epoch`（首帧即回复帧 `0xFFxx` → 有资格），且 §4.1 L152「回绕后必须先完成 Rekey 或重配对才能发送」保证无资格的 `epoch` 不会出现回绕后的合法帧。前置条件与 L152 合起来才闭合，缺一不可。
+FLAG: 守卫持久化 CONFIRM（不会让重放通过），但见 P1-1。持久化实现守卫随 `key_epoch` 记录与窗口持久化；非持久化实现重启清基线、由首帧重建。任何重启交错都不让重放帧通过回绕：① 旧 `epoch` 帧不属于当前活动 `epoch`；② 守卫被清时首帧把守卫设为观测值（`0x00xx` → 无资格）；③ §4.3 窗口仍按原 `(node_id,key_epoch,boot)` 判。残余风险方向相反：若守卫丢失而基线存活，回绕首帧会被判 `0x08`（假死锁），这正是 P1-1 要求「首帧时与基线/窗口同一次落盘」的原因。
+NOTE: 自建 `verify_v049_indep.py` 重算 V1-V3/V5-V12 共 73 条断言全过；6 处翻转公布字节 exit 1；V9 与 v0.4.8 逐字节相同。T = 只跑仓库脚本（133 值、exit 0），V4/V6 本轮未改。
+Q: P1-1 若改为「首帧时落盘」，`key_epoch` 的 pending 事务/确认与守卫写入就是两次事务；两次之间掉电时「守卫缺失 = 未建立、由首条认证帧建立」是否就是你的意图？请写进正文，别让实现自己猜。
+Q: P1-2 的 4 行是否补进 `DOC`？不补也可冻结，但「全量翻转 0 漏网」需改成「127 行 0 漏网」，否则陈述不实。
