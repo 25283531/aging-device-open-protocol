@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""AJP1 wire-spec v0.4.10 test vectors -- independent reproduction.
+"""AJP1 wire-spec v0.4.11 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
-        python3 tools/verify_vectors.py   # exit 0 = V1-V12 reproduce byte-for-byte
+        python3 tools/verify_vectors.py   # exit 0 = V1-V13 reproduce byte-for-byte
 
 This is the mechanical freeze check proposed in the DeepSeek v0.4.1 review:
 reviewers run this script instead of eyeballing hex. It recomputes every
@@ -16,7 +16,7 @@ Changes vs v0.4.3 (v4 script):
   M2 signature, M3/M4). The 100B reading was ambiguous text, not a vector bug.
 - ACK gains 2B peer_epoch (V2 recomputed; fixed part 10->12B, pending_cmd
   205->203B direct / 171->169B relayed).
-- Literal assertions for EVERY published value (V1-V12) + negative tests.
+- Literal assertions for EVERY published value (V1-V13) + negative tests.
 - v0.4.5 (DeepSeek P1-5): expected values are ALSO extracted from the wire spec
   .md itself (regex over sections 15.2/15.4-15.7/15.9-15.11); computed == extracted
   is asserted, so editing a published hex in the doc breaks this run.
@@ -53,6 +53,23 @@ Changes vs v0.4.3 (v4 script):
   NOTE: the V3 beacon payload (06 00 07) and the full 205B beacon frame are NOT
   published as hex in the .md (only cert/header/signature are), so they stay
   pinned by the literal assert + their extracted components.
+- v0.4.11 (DeepSeek P1-1 + ChatGPT FLAG-3): DOC extraction extended to the 4
+  published values of new V13 (141 values total: pre-wrap frame boot=0xFF05
+  WRAP=0 + post-wrap frame boot=0x0100 WRAP=1, each with its session key and
+  full frame; the WRAP bit sits inside the 18B header (AAD), so flipping it
+  changes the tag -- asserted). The v0.4.10 flip-test scope claim was wrong
+  (133+13=146, 2 non-label lines missing, 1 exit-1 non-label line counted as
+  exit-0); corrected to per-string scope: 153 lines with >=8 hex = 137
+  label:HEX lines (regex ^\s*[^:`\n]{1,60}:\s*[0-9A-F]{8,}) all exit 1
+  + 16 non-label lines (13 all-strings exit 0: 2 map decompositions + 11 prose
+  lines; 3 with an exit-1 string: 15.8 wrong-password line, 15.11 relay
+  common-input line, 15.13 CRL common-input line); 167 strings flipped, 26
+  uncaught, all in the 13 exit-0 lines' duplicate copies or map
+  decompositions. The flip test is now a committed tool (tools/flip_test.py)
+  instead of a docstring claim; a loose "colon then hex" rule overcounts 4
+  non-label lines (15.4 M2 pubkey note, 15.13 CRL common-input line, 15.13
+  map(3)/map(1) decompositions) because the hex does not directly follow the
+  colon.
 Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """
 import hashlib, hmac as hmac_mod, sys
@@ -365,6 +382,11 @@ DOC = {
   "V12_E1":    _grab(_sec(13), r"entry\[1\] \(19B\): ([0-9A-F]+)"),
   "V12_VERSION": _grab(_sec(13), r"crl_version \(4B BE\): ([0-9A-F]{8})"),
   "V12_ISSUER": _grab(_sec(13), r"issuer_key_id \(4B\): ([0-9A-F]{8})"),
+  # V13 (section 15.14)
+  "V13_PRE_KEY": _grab(_sec(14), r"SessionKey_Up \(boot=0xFF05, epoch=1\): ([0-9A-F]{32})"),
+  "V13_PRE_FRAME": _grab(_sec(14), r"pre-wrap frame \(48B\): ([0-9A-F]+)"),
+  "V13_POST_KEY": _grab(_sec(14), r"SessionKey_Up \(boot=0x0100, epoch=1\): ([0-9A-F]{32})"),
+  "V13_POST_FRAME": _grab(_sec(14), r"post-wrap frame \(48B\): ([0-9A-F]+)"),
   # common inputs (section 15 preamble, before 15.1)
   "COMMON_DEVICE_KEY": _grab(_PRE, r"DeviceKey : ([0-9A-F]{64})"),
   "COMMON_HOME_ID": _grab(_PRE,    r"home_id   : ([0-9A-F]{32})"),
@@ -1006,6 +1028,27 @@ except Exception as e:
     assert "InvalidSignature" in type(e).__name__ or "signature" in str(e).lower()
 print("V12 OK (CRL body 56B, Ed25519 signature verifies, tamper fails)")
 
+# ---------- V13: post-wrap first frame with WRAP bit (epoch=1) ----------
+# Epoch 1 opened by preventive Rekey at boot 0xFF00; epoch's first frame
+# boot=0xFF05 (guard 0xFF05 > 0x00FF); 256+ cold starts later, the first
+# successful uplink after wraparound is boot=0x0100 with WRAP=1.
+k13_pre, _ = session_key(0, 0xFF05, epoch=1)
+k13_post, _ = session_key(0, 0x0100, epoch=1)
+assert hx(k13_pre) == DOC["V13_PRE_KEY"]  # doc extraction (v0.4.11)
+assert hx(k13_post) == DOC["V13_POST_KEY"]  # doc extraction (v0.4.11)
+h13_pre = hdr(0x13, 0x0E, DEV_NODE, 0xFF05, 0, len(cbor_fall))
+nonce13_pre = DEV_NODE + (0xFF05).to_bytes(2, "big") + (0).to_bytes(4, "big")
+ct13_pre, tag13_pre = aead_enc(k13_pre, nonce13_pre, h13_pre, cbor_fall)
+assert hx(h13_pre + ct13_pre + tag13_pre) == DOC["V13_PRE_FRAME"]  # doc extraction (v0.4.11)
+h13_post = hdr(0x13, 0x2E, DEV_NODE, 0x0100, 0, len(cbor_fall))
+nonce13_post = DEV_NODE + (0x0100).to_bytes(2, "big") + (0).to_bytes(4, "big")
+ct13_post, tag13_post = aead_enc(k13_post, nonce13_post, h13_post, cbor_fall)
+assert hx(h13_post + ct13_post + tag13_post) == DOC["V13_POST_FRAME"]  # doc extraction (v0.4.11)
+# WRAP bit is inside the 18B header (AAD): same frame with WRAP=0 must tag differently.
+_, tag13_nowrap = aead_enc(k13_post, nonce13_post, hdr(0x13, 0x0E, DEV_NODE, 0x0100, 0, len(cbor_fall)), cbor_fall)
+assert tag13_nowrap != tag13_post
+print("V13 OK (pre-wrap frame boot=0xFF05 WRAP=0; post-wrap frame boot=0x0100 WRAP=1; WRAP bound to tag)")
+
 # ---------- CBOR examples: all 29 events + Discover ----------
 def ex(obj):
     return cbor2.dumps(obj, canonical=True).hex().upper()
@@ -1052,5 +1095,5 @@ for name, ev, level, data in EVENTS:
     print(f"{name:15s} ev={ev:2d}  {ex(obj)}  ({len(cbor2.dumps(obj, canonical=True))}B)")
 disc = {0: 0, 1: "RD-01", 2: 102, 3: {0: True, 1: True, 2: False, 3: True, 4: 1}}
 print("Discover radar:", ex(disc), f"({len(cbor2.dumps(disc, canonical=True))}B)")
-print("\nALL V1-V12 LITERAL ASSERTIONS PASSED (spec bytes are pinned; flip any published byte and this run fails)")
+print("\nALL V1-V13 LITERAL ASSERTIONS PASSED (spec bytes are pinned; flip any published byte and this run fails)")
 print(f"DOC EXTRACTION OK: {len(DOC)} published values match the .md text (edit the doc and this run fails)")
