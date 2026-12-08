@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AJP1 wire-spec v0.4.8 test vectors -- independent reproduction.
+"""AJP1 wire-spec v0.4.9 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V12 reproduce byte-for-byte
@@ -35,6 +35,13 @@ Changes vs v0.4.3 (v4 script):
 - v0.4.8 (ChatGPT P1-3): docstring said 113 values; the DOC dict actually
   extracts 114 (V6 has 24 intermediates, not 23). Number corrected; no
   vector changed, no extraction logic changed.
+- v0.4.9 (DeepSeek P1-4): DOC extraction extended to the 16 published values
+  the v0.4.8 claim missed (133 values total: V1/V2 split ct/tag, Nonce, HKDF
+  Info/PRK; V3 CA + hub Ed25519 pubkeys; V8 duplicate plaintext line; common
+  inputs DeviceKey/home_id from the section 15 preamble; plus the 3 standalone
+  header lines the full flip test caught -- V1/V2/V8-resend headers, same
+  two-representations drift class as the split ct/tag). Full flip test over all
+  section 15 label:HEX lines now exits 1 on every line.
   NOTE: the V3 beacon payload (06 00 07) and the full 205B beacon frame are NOT
   published as hex in the .md (only cert/header/signature are), so they stay
   pinned by the literal assert + their extracted components.
@@ -205,15 +212,31 @@ def _grab(section, pat):
     m = re.search(pat, section)
     assert m, f"pattern {pat!r} not found in spec section"
     return m.group(1)
+_PRE = _DOC[:_DOC.find("### 15.1 ")]  # section 15 preamble: common inputs
 DOC = {
   "V1_KEY":    _grab(_sec(1),  r"Key_Up\s+: ([0-9A-F]{32})"),
   "V1_CBOR":   _grab(_sec(1),  r"CBOR fall : ([0-9A-F]+)"),
   "V1_FRAME":  _grab(_sec(1),  r"full frame: ([0-9A-F]+)"),
+  "V1_HKDF_INFO": _grab(_sec(1), r"HKDF Info : ([0-9A-F]+)"),
+  "V1_HKDF_PRK": _grab(_sec(1),  r"HKDF PRK  : ([0-9A-F]{64})"),
+  "V1_NONCE":  _grab(_sec(1),  r"Nonce     : ([0-9A-F]+)"),
+  "V1_CT":     _grab(_sec(1),  r"ciphertext: ([0-9A-F]+)"),
+  "V1_TAG":    _grab(_sec(1),  r"tag       : ([0-9A-F]{32})"),
+  "V1_HDR":    _grab(_sec(1),  r"header    : ([0-9A-F]+) \("),
   "V2_FRAME":  _grab(_sec(2),  r"full frame: ([0-9A-F]+)"),
   "V2_PAYLOAD": _grab(_sec(2), r"ACK payload: ([0-9A-F]+) \("),
+  "V2_HKDF_INFO": _grab(_sec(2), r"HKDF Info : ([0-9A-F]+)"),
+  "V2_HKDF_PRK": _grab(_sec(2),  r"HKDF PRK  : ([0-9A-F]{64})"),
+  "V2_KEY_DOWN": _grab(_sec(2),  r"Key_Down  : ([0-9A-F]{32})"),
+  "V2_NONCE":  _grab(_sec(2),  r"Nonce     : ([0-9A-F]+)"),
+  "V2_CT":     _grab(_sec(2),  r"ciphertext: ([0-9A-F]+)"),
+  "V2_TAG":    _grab(_sec(2),  r"tag       : ([0-9A-F]{32})"),
+  "V2_HDR":    _grab(_sec(2),  r"header    : ([0-9A-F]+) \("),
   "V3_CERT":   _grab(_sec(3),  r"cert \(120B\): ([0-9A-F]+)"),
   "V3_HDR":    _grab(_sec(3),  r"header    : ([0-9A-F]+)"),
   "V3_SIG":    _grab(_sec(3),  r"signature : ([0-9A-F]+)"),
+  "V3_CA_PUB": _grab(_sec(3),  r"CA Ed25519 pubkey : ([0-9A-F]{64})"),
+  "V3_HUB_PUB": _grab(_sec(3), r"hub Ed25519 pubkey: ([0-9A-F]{64})"),
   # V4 (section 15.4): every published intermediate
   "V4_S":      _grab(_sec(4),  r"X25519 shared : ([0-9A-F]{64})"),
   "V4_PREFIX": _grab(_sec(4),  r"PREFIX \(19B\)  : ([0-9A-F]+)"),
@@ -290,6 +313,8 @@ DOC = {
   "V8_RESEND": _grab(_sec(9),  r"resend \(66B\): ([0-9A-F]+)"),
   "V8_RESEND_CT": _grab(_sec(9), r"plaintext == 向量 7 回复 CBOR \(32B\): [0-9A-F]+\n  ct : ([0-9A-F]+)"),
   "V8_RESEND_TAG": _grab(_sec(9), r"plaintext == 向量 7 回复 CBOR \(32B\): [0-9A-F]+\n  ct : [0-9A-F]+\n  tag: ([0-9A-F]{32})"),
+  "V8_PLAINTEXT": _grab(_sec(9), r"plaintext == 向量 7 回复 CBOR \(32B\): ([0-9A-F]+)"),
+  "V8_RESEND_HDR": _grab(_sec(9), r"resend \(66B\): [0-9A-F]+\n  header: ([0-9A-F]+) \("),
   # V9 (section 15.10)
   "V9_FRAME":  _grab(_sec(10), r"ACK frame \(97B\): ([0-9A-F]+)"),
   "V9_PAYLOAD": _grab(_sec(10), r"ACK payload \(63B\): ([0-9A-F]+) \("),
@@ -330,30 +355,46 @@ DOC = {
   "V12_SIG":   _grab(_sec(13), r"signature \(64B\): ([0-9A-F]+)"),
   "V12_E0":    _grab(_sec(13), r"entry\[0\] \(27B\): ([0-9A-F]+)"),
   "V12_E1":    _grab(_sec(13), r"entry\[1\] \(19B\): ([0-9A-F]+)"),
+  # common inputs (section 15 preamble, before 15.1)
+  "COMMON_DEVICE_KEY": _grab(_PRE, r"DeviceKey : ([0-9A-F]{64})"),
+  "COMMON_HOME_ID": _grab(_PRE,    r"home_id   : ([0-9A-F]{32})"),
 }
 print(f"spec doc: {_doc_path()} (extracted {len(DOC)} published values)")
+# doc extraction (v0.4.9): common inputs from the section 15 preamble
+assert hx(DEV_KEY) == DOC["COMMON_DEVICE_KEY"]
+assert hx(HOME) == DOC["COMMON_HOME_ID"]
 
 # ---------- Vector 1 (unchanged) ----------
 cbor_fall = cbor2.dumps({0: 0, 1: 3, 2: {0: 0, 1: 92}, 3: 3}, canonical=True)
 assert cbor_fall.hex().upper() == "A40000010302A2000001185C0303"
 k_up, info_up = session_key(0, 3)
 h1 = hdr(0x13, 0x0E, DEV_NODE, 3, 128, len(cbor_fall))
-ct1, tag1 = aead_enc(k_up, DEV_NODE + (3).to_bytes(2, "big") + (128).to_bytes(4, "big"), h1, cbor_fall)
+nonce1 = DEV_NODE + (3).to_bytes(2, "big") + (128).to_bytes(4, "big")
+ct1, tag1 = aead_enc(k_up, nonce1, h1, cbor_fall)
 assert (h1 + ct1 + tag1).hex().upper() == "4A130E01246F28ABCDEF000300000080000E7C4CB93B70708C03F956F19507EE9789794164640896A2E298DB095D1363"
 assert hx(k_up) == DOC["V1_KEY"]  # doc extraction (v0.4.6: V1 now pinned to the .md)
 assert hx(cbor_fall) == DOC["V1_CBOR"]
 assert (h1 + ct1 + tag1).hex().upper() == DOC["V1_FRAME"]
+# doc extraction (v0.4.9): split ct/tag, Nonce, HKDF Info/PRK
+prk1 = hmac_mod.new(SALT, DEV_KEY, hashlib.sha256).digest()
+assert hx(info_up) == DOC["V1_HKDF_INFO"]
+assert hx(prk1) == DOC["V1_HKDF_PRK"]
+assert hx(nonce1) == DOC["V1_NONCE"]
+assert hx(ct1) == DOC["V1_CT"]
+assert hx(tag1) == DOC["V1_TAG"]
+assert hx(h1) == DOC["V1_HDR"]  # doc extraction (v0.4.9): standalone header line
 print("V1 OK (unchanged)")
 
 # ---------- Vector 2 (unchanged) ----------
-k_down, _ = session_key(1, 7)
+k_down, info_down = session_key(1, 7)
 # v0.4.4: ACK fixed part 12B (was 10B): ack_seq(4) + ack_boot(2) + delivery_status(1)
 # + error_code(1) + peer_epoch(2, NEW: hub's view of the device epoch) + new_channel(1)
 # + pending_cmd_len(1). peer_epoch=0 here (device at epoch 0).
 ack = bytes.fromhex("000000800003010000000000")
 assert len(ack) == 12
 h2 = hdr(0x14, 0x16, DEV_NODE, 7, 42, len(ack))
-ct2, tag2 = aead_enc(k_down, DEV_NODE + (7).to_bytes(2, "big") + (42).to_bytes(4, "big"), h2, ack)
+nonce2 = DEV_NODE + (7).to_bytes(2, "big") + (42).to_bytes(4, "big")
+ct2, tag2 = aead_enc(k_down, nonce2, h2, ack)
 V2_FRAME = (h2 + ct2 + tag2).hex().upper()
 print("V2 frame  :", V2_FRAME, f"({len(h2 + ct2 + tag2)}B)")
 print("V2 OK (peer_epoch, fixed part 12B)")
@@ -361,6 +402,14 @@ print("V2 OK (peer_epoch, fixed part 12B)")
 assert V2_FRAME == "4A141601246F28ABCDEF00070000002A000CE19FFF4A3ECE36168BAD33C3E0922828EE7BEADEF1479EC51BD45BBD"
 assert V2_FRAME == DOC["V2_FRAME"]  # doc extraction (P1-5)
 assert hx(ack) == DOC["V2_PAYLOAD"]  # doc extraction (v0.4.7)
+# doc extraction (v0.4.9): split ct/tag, Nonce, HKDF Info/PRK, Key_Down
+assert hx(info_down) == DOC["V2_HKDF_INFO"]
+assert hx(prk1) == DOC["V2_HKDF_PRK"]
+assert hx(k_down) == DOC["V2_KEY_DOWN"]
+assert hx(nonce2) == DOC["V2_NONCE"]
+assert hx(ct2) == DOC["V2_CT"]
+assert hx(tag2) == DOC["V2_TAG"]
+assert hx(h2) == DOC["V2_HDR"]  # doc extraction (v0.4.9): standalone header line
 assert V2_FRAME != "4A141601246F28ABCDEF00070000002A000AE19FFF4A3ECE36168BADBEFABA7E6312926621759D28C9713935"  # v0.4.3 10B ACK must NOT match
 
 # ---------- Vector 3 (v0.4.3: cert 120B with not_before; beacon 205B, len=123) ----------
@@ -387,6 +436,9 @@ assert hx(b3_sig) == "0CB8EB6E08A3FD881881D115EDB014F7D824F3843DF6A4B2A59B77E999
 assert hx(hub_cert) == DOC["V3_CERT"]  # doc extraction (v0.4.6: V3 now pinned to the .md)
 assert hx(b3_hdr) == DOC["V3_HDR"]
 assert hx(b3_sig) == DOC["V3_SIG"]
+# doc extraction (v0.4.9): the two Ed25519 pubkeys
+assert hx(ca_priv.public_key().public_bytes_raw()) == DOC["V3_CA_PUB"]
+assert hx(hub_priv.public_key().public_bytes_raw()) == DOC["V3_HUB_PUB"]
 assert hx(b3_frame) == "4A100001246F28ABCDF00007000003E8007B06000743430129ACBAE141BCCAF0B22E1A94D34D0BC7361E526D0BFE12C89794BC9322966DD70600000001000000000000000170000000000000000EFB73AF0F773EF552F0916C78C469408D9C2B9F756DF0781E4B63AE43A722FDD760310EEE27209C077BE98EEBCC98278B741F7517C82C9F445B561E6C36F1050CB8EB6E08A3FD881881D115EDB014F7D824F3843DF6A4B2A59B77E9992B6FE630BB269A83566A6B1758AAA16FF50B4550FE85DCCECDEE6E0FA385507519940A"
 
 # ---------- Vector 4 (L1, NEW transcript + subtype + schema byte) ----------
@@ -783,6 +835,8 @@ assert hx(ct8) == DOC["V8_ACK_CT"]
 assert hx(tag8) == DOC["V8_ACK_TAG"]
 assert hx(ct8r) == DOC["V8_RESEND_CT"]
 assert hx(tag8r) == DOC["V8_RESEND_TAG"]
+assert hx(rk_rep_cbor) == DOC["V8_PLAINTEXT"]  # doc extraction (v0.4.9): the duplicate plaintext line
+assert hx(h8r) == DOC["V8_RESEND_HDR"]  # doc extraction (v0.4.9): standalone resend header line
 print("V8 OK (Rekey loss self-healing: ACK ack_seq=100 peer_epoch=0 -> resend seq=101 flags 0x08, old key)")
 
 # ---------- Vector 9 (v0.4.7: ack_seq 0->100, ct differs 1B, tag recomputed; v0.4.6: 64B->63B payload, 98B->97B frame, flags 0x16->0x10) ----------
