@@ -19,15 +19,15 @@ somewhere later on the line" rule overcounts 4 non-label lines (15.4 M2
 pubkey note, 15.13 CRL common-input line, 15.13 map(3)/map(1) decompositions)
 because the hex does not directly follow the colon.
 
-Expected classification (spec section 16, v0.4.13): 155 lines with >=8 hex
+Expected classification (spec section 16, v0.4.14): 155 lines with >=8 hex
 = 139 label:HEX lines (every string caught) + 16 non-label lines (13 lines
 whose every string is uncaught: 2 map decompositions + 11 prose lines; 3
 lines with at least one caught string: 15.8 wrong-password line, 15.11 relay
 common-input line, 15.13 CRL common-input line). 170 strings flipped, 27
 uncaught, all in the 13 exit-0 lines' duplicate copies or map decompositions
 (the V13 common-input line's rekey_nonce is a repeat of the V7 published
-value). No vector changed in v0.4.13, so the classification is unchanged
-from v0.4.12.
+value). No vector or tool change in v0.4.14, so the classification is
+unchanged from v0.4.13.
 
 The spec file is read and written as BYTES (v0.4.12, DeepSeek P1-2): the
 old text-mode read/write silently converted CRLF to LF on Linux while the
