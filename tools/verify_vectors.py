@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""AJP1 wire-spec v0.4.14 test vectors -- independent reproduction.
+r"""AJP1 wire-spec v0.4.15 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V13 reproduce byte-for-byte
@@ -88,6 +88,10 @@ Changes vs v0.4.3 (v4 script):
   sentence into the hub-confirmed-new-epoch / hub-still-in-old-epoch
   (reply lost) cases. DOC still 143; flip classification still
   155/139/170/27.
+- v0.4.15: no vector changed; W§4.1 guard tightened (wrap epoch start
+  >= 0xFF00, post-wrap observed_boot < 0xFF00) and a per-epoch persisted
+  wrapped flag rejects a second wrap rebuild. DOC still 143; flip
+  classification still 155/139/170/27.
 Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """
 import hashlib, hmac as hmac_mod, sys

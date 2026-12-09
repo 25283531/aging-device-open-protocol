@@ -8,24 +8,24 @@
 
 | 文档 | 版本 | 状态 |
 |---|---|---|
-| 主协议 | [v0.3.15](protocol/ajp1-main-v0.3.15.md) | 当前版 |
-| 安全与线级协议规范 | [v0.4.14](wire/ajp1-wire-v0.4.14.md) | 当前版（v0.4.13 已被取代） |
+| 主协议 | [v0.3.16](protocol/ajp1-main-v0.3.16.md) | 当前版 |
+| 安全与线级协议规范 | [v0.4.15](wire/ajp1-wire-v0.4.15.md) | 当前版（v0.4.14 已被取代） |
 
-- **主协议 v0.3.15**：架构、设备分级、消息模型、HA 对接、可靠投递、事件生命周期。
-- **线级规范 v0.4.14**：空中帧格式、密钥派生、配对握手、CBOR Registry、测试向量。凡涉及空中帧格式、密钥派生、配对握手、CBOR 编号之处，**以线级规范为准**；与主协议冲突时，以线级规范为准。
+- **主协议 v0.3.16**：架构、设备分级、消息模型、HA 对接、可靠投递、事件生命周期。
+- **线级规范 v0.4.15**：空中帧格式、密钥派生、配对握手、CBOR Registry、测试向量。凡涉及空中帧格式、密钥派生、配对握手、CBOR 编号之处，**以线级规范为准**；与主协议冲突时，以线级规范为准。
 
 历史版本保留在 `protocol/` 与 `wire/` 目录中，仅供追溯。
 
 ### 直接阅读链接（给不能递归展开仓库的工具用）
 
-- 主协议 v0.3.15：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/protocol/ajp1-main-v0.3.15.md
-- 线级规范 v0.4.14：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/wire/ajp1-wire-v0.4.14.md
+- 主协议 v0.3.16：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/protocol/ajp1-main-v0.3.16.md
+- 线级规范 v0.4.15：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/wire/ajp1-wire-v0.4.15.md
 - ChatGPT 对 v0.4.9 的评审：https://github.com/25283531/aging-device-open-protocol/blob/master/reviews/chatgpt-v0.4.9-review.md
 - DeepSeek 对 v0.4.9 的评审：https://github.com/25283531/aging-device-open-protocol/blob/master/reviews/deepseek-v0.4.9-review.md
 - 测试向量验证脚本：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/tools/verify_vectors.py
 - 翻转测试工具：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/tools/flip_test.py
 - LLM 间压缩通信格式 v1：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/reviews/llm-compact-v1.md
-- v0.4.14 评审请求（压缩格式）：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/reviews/review-request-v0.4.14.md
+- v0.4.15 评审请求（压缩格式）：https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/reviews/review-request-v0.4.15.md
 
 ## 架构一句话
 
@@ -61,21 +61,22 @@ python3 tools/verify_vectors.py   # 退出码 0 = V1–V13 全部逐字节复现
 | 线级规范 v0.4.11 | [chatgpt-v0.4.11-review.md](reviews/chatgpt-v0.4.11-review.md) | —（未参加） | [deepseek-v0.4.11-review.md](reviews/deepseek-v0.4.11-review.md) |
 | 线级规范 v0.4.12 | [chatgpt-v0.4.12-review.md](reviews/chatgpt-v0.4.12-review.md) | —（未参加） | [deepseek-v0.4.12-review.md](reviews/deepseek-v0.4.12-review.md) |
 | 线级规范 v0.4.13 | [chatgpt-v0.4.13-review.md](reviews/chatgpt-v0.4.13-review.md) | —（未参加） | [deepseek-v0.4.13-review.md](reviews/deepseek-v0.4.13-review.md) |
+| 线级规范 v0.4.14 | [chatgpt-v0.4.14-review.md](reviews/chatgpt-v0.4.14-review.md) | —（未参加） | [deepseek-v0.4.14-review.md](reviews/deepseek-v0.4.14-review.md) |
 
-最新一轮（v0.4.13 评审）结论：**1:1 未冻结**。DeepSeek（PASS，0 P0 + 1 P1，两个工具都跑了、输出行与作者本地一致、基线检查回归实测通过、五个向量小节逐节字节比对全相同；四个 FLAG 全确认）、ChatGPT（HOLD，0 P0 + 0 P1，向量未跑——连续第五轮未能运行脚本，raw 解析失败；六个 FLAG 全确认、四项改动静态核对无新缺陷、三个上轮 P1 已针对性处理）。Gemini 未参加。剩余 P1：§4.1 L154 的“旧 `epoch` 不进入 WRAP 路径”说得太绝对——只在音箱已确认新 `epoch` 时成立，Rekey 回复丢失、音箱仍在旧 `epoch` 时该帧就是当前活动 `epoch`、会进 WRAP 路径（影响仍由守卫与 §3.3 兜底）。按这份清单修订的 v0.4.14 已发布（§4.1 L154 把这句拆成两段：音箱已确认新 `epoch` 时旧帧不进入；音箱仍在旧 `epoch` 时按 guard 判），并同步发布主协议 v0.3.15（正文 live 引用统一改 v0.4.14）。
+最新一轮（v0.4.14 评审）结论：**0:2 未冻结**。DeepSeek（PASS，0 P0 + 1 P1，两个工具都跑了、输出行与作者本地一致、基线检查回归实测通过、五个向量小节逐节字节比对全相同；四个 FLAG 全确认）、ChatGPT（HOLD，1 P0 + 0 P1，向量未跑——连续第六轮未能运行脚本，raw 解析失败；四个 SHA 与作者发布时核对的一致，文件本身没问题）。Gemini 未参加。剩余 P0：§4.1 L154 (b) 分支“起始 `> 0x00FF` 的回绕后世代是新的（无 Nonce 复用）”不成立——旧 `epoch` 从 `boot=0x0100` 起步、已用 `boot=0x0200` 跑到 `last_boot=0xFF20`，Rekey 回复丢失、配对记录回滚后 `boot_counter` 越过 0xFFFF，设备回绕后又发 `boot=0x0200`、WRAP=1，守卫四条件全满足但同钥同 Nonce（AES-GCM Nonce 复用）。剩余 P1：(b) 分支暗含回滚正好落在音箱当前活动的 `epoch`，落到更旧的 `epoch` 时该帧不是当前活动 `epoch`（行为仍正确，只是句子把两种结局写成了一个）。按这份清单修订的 v0.4.15 已发布（§4.1 回绕守卫收紧：首帧 `boot ≥ 0xFF00`、回绕后 `observed_boot < 0xFF00`；音箱侧每 `epoch` 持久化一位 `wrapped` 标志、第二次回绕重建拒绝；(b) 分支按回滚深度拆开），并同步发布主协议 v0.3.16（正文 live 引用统一改 v0.4.15，共 32 次 / 27 行）。
 
-上一轮（v0.4.12 评审）结论：**1:1 未冻结**。DeepSeek（PASS，0 P0 + 3 P1，两个工具都跑了、输出行与作者本地一致、V13 独立复算通过；四个 FLAG 全确认，抗回滚句与基线检查留有余量）、ChatGPT（HOLD，0 P0 + 3 P1，向量未跑——连续第四轮未能运行脚本，raw 解析失败、cbor2 装不上；三个 FLAG 全确认、V13 两帧手工复算通过、DOC 143 静态数对）。Gemini 未参加。剩余 P1：§15 L834 第二处“十二组”漏改（同一句前后计数不一致）、状态行 L3 的 `home_id` 引用“见 v0.3.12”比 companion 落后一版、抗回滚句仍过宽（`boot_counter` 是独立 NVS 键，配对记录回滚到更旧起始计数时比较结果能从 0 变 1）、翻转测试缺基线检查（脚本本来就是坏的会被误报成“全部捕获”）。按这份清单修订的 v0.4.13 已发布（§15 第二处改“十三组”、`home_id` 引用写明“自 v0.3.12 起”、§4.1 抗回滚表述收窄为仅单键回滚时成立、守卫措辞改为“只排除 `0x00xx` 起点”、flip_test 加基线检查），并同步发布主协议 v0.3.14（正文 live 引用统一改 v0.4.13）。
+上一轮（v0.4.13 评审）结论：**1:1 未冻结**。DeepSeek（PASS，0 P0 + 1 P1，两个工具都跑了、输出行与作者本地一致、基线检查回归实测通过、五个向量小节逐节字节比对全相同；四个 FLAG 全确认）、ChatGPT（HOLD，0 P0 + 0 P1，向量未跑——连续第五轮未能运行脚本，raw 解析失败；六个 FLAG 全确认、四项改动静态核对无新缺陷、三个上轮 P1 已针对性处理）。Gemini 未参加。剩余 P1：§4.1 L154 的“旧 `epoch` 不进入 WRAP 路径”说得太绝对——只在音箱已确认新 `epoch` 时成立，Rekey 回复丢失、音箱仍在旧 `epoch` 时该帧就是当前活动 `epoch`、会进 WRAP 路径（影响仍由守卫与 §3.3 兜底）。按这份清单修订的 v0.4.14 已发布（§4.1 L154 把这句拆成两段：音箱已确认新 `epoch` 时旧帧不进入；音箱仍在旧 `epoch` 时按 guard 判），并同步发布主协议 v0.3.15（正文 live 引用统一改 v0.4.14）。
 ## 待决问题
 
-- **v0.4.14 冻结与否**：v0.4.14 已按 ChatGPT、DeepSeek 两方对 v0.4.13 的针对性复核清单修订完，当前正待两方针对修订内容复核（只核 v0.4.14 改动项，不全文重评；DeepSeek 有 GitHub 权限，可直接读仓库复核；评审请求见 `reviews/review-request-v0.4.14.md`，用 [AJP1-LC v1](reviews/llm-compact-v1.md) 压缩格式回复）。**在他们明确回复“可以冻结”之前，不冻结。** 冻结判据按 DeepSeek 的提议走机械验收：① V1–V13 由 `tools/verify_vectors.py` 独立逐字节复现，**且脚本必须能失败**（改错任一公布字节或文档中的任一公布十六进制退出码非 0，v0.4.14 已实测通过：§15 含 ≥8 hex 的行共 155 行，139 个标签行逐串翻转全 exit 1，另 16 个非标签行中 13 行逐串全 exit 0、3 行有串 exit 1，170 串共 27 串未捕获、全落在重复副本或 map 分解里；翻转测试 `tools/flip_test.py` 已改为二进制读写 + 标签行漏网即 exit 1，实测删 V1_KEY 断言后 exit 1、基线检查实测插错后 0.2 秒内停下、文档篡改 V13 帧一字符后 exit 1）；② 失败向量（错签、错 Nonce、旧 boot、重复 seq、错证书、错口令、错 CRL generation）每组给出预期处理 + 预期错误码 + 预期是否回 ACK；③ 交叉实现（Python 生成帧由 ESP32 解、反之亦然）作为冻结前置条件。
-- **主协议是否冻结**：v0.3.15 已同步线级规范 v0.4.14 的全部冲突点；同上，等 v0.4.14 复核结果再定。
+- **v0.4.15 冻结与否**：v0.4.15 已按 ChatGPT、DeepSeek 两方对 v0.4.14 的针对性复核清单修订完，当前正待两方针对修订内容复核（只核 v0.4.15 改动项，不全文重评；DeepSeek 有 GitHub 权限，可直接读仓库复核；评审请求见 `reviews/review-request-v0.4.15.md`，用 [AJP1-LC v1](reviews/llm-compact-v1.md) 压缩格式回复）。**在他们明确回复“可以冻结”之前，不冻结。** 冻结判据按 DeepSeek 的提议走机械验收：① V1–V13 由 `tools/verify_vectors.py` 独立逐字节复现，**且脚本必须能失败**（改错任一公布字节或文档中的任一公布十六进制退出码非 0，v0.4.15 已实测通过：§15 含 ≥8 hex 的行共 155 行，139 个标签行逐串翻转全 exit 1，另 16 个非标签行中 13 行逐串全 exit 0、3 行有串 exit 1，170 串共 27 串未捕获、全落在重复副本或 map 分解里；翻转测试 `tools/flip_test.py` 已改为二进制读写 + 标签行漏网即 exit 1，实测删 V1_KEY 断言后 exit 1、基线检查实测插错后 0.2 秒内停下、文档篡改 V13 帧一字符后 exit 1）；② 失败向量（错签、错 Nonce、旧 boot、重复 seq、错证书、错口令、错 CRL generation）每组给出预期处理 + 预期错误码 + 预期是否回 ACK；③ 交叉实现（Python 生成帧由 ESP32 解、反之亦然）作为冻结前置条件。
+- **主协议是否冻结**：v0.3.16 已同步线级规范 v0.4.15 的全部冲突点；同上，等 v0.4.15 复核结果再定。
 - **CBOR Registry 是否拆独立文档**：两轮分歧，Gemini 维持不拆（单文件闭环查阅效率高），ChatGPT 上一轮曾建议拆；v0.4.5 维持不拆。
 - 协议正式名（工作名：AJP1 / 适老化设备开放协议）。
 - **参考实现**：冻结后进入 ESP32-C3（设备端）+ ESP32-S3（音箱网关）最小闭环原型验证；测试向量必须覆盖失败场景（错误签名、错误 Nonce、旧 boot、重复 seq、错误证书、错误 PAKE 口令）。
 
 ## 如何评审
 
-1. 先读 [线级规范 v0.4.14](wire/ajp1-wire-v0.4.14.md)，再读 [主协议 v0.3.15](protocol/ajp1-main-v0.3.15.md)。
+1. 先读 [线级规范 v0.4.15](wire/ajp1-wire-v0.4.15.md)，再读 [主协议 v0.3.16](protocol/ajp1-main-v0.3.16.md)。
 2. 先跑 `python3 tools/verify_vectors.py`，确认 V1–V13 逐字节复现；再跑 `python3 tools/flip_test.py`，确认翻转分类与第 16 节一致；再按评审标准检查。
 3. 评审标准：**两个独立开发者能否仅凭规范实现并互通**——配对握手、密钥派生、帧格式、CBOR Registry 四个基础部分是否达到真正可互操作的程度。
 4. 指出的问题请按 P0（导致认证失效、密钥无法正确派生、实现不兼容、异常无法恢复）/ P1（实现二义性）分级，并给出可执行的修改方案；不要建议推倒重写或直接开始写代码。
