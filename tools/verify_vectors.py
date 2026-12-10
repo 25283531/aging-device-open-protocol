@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""AJP1 wire-spec v0.4.16 test vectors -- independent reproduction.
+r"""AJP1 wire-spec v0.4.17 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V13 reproduce byte-for-byte
@@ -97,6 +97,12 @@ Changes vs v0.4.3 (v4 script):
   wrapped, or when it has wrapped twice), clears `wrapped` in the
   first-frame transaction, and rewrites threat-table level 3. DOC still
   143; flip classification still 155/139/170/27.
+- v0.4.17: no vector changed; W§4.1 fixes the (b) criterion (prohibit when
+  wraps >= 1 AND boot >= the epoch start boot; wraps >= 2 always
+  prohibited), rewrites the (a) GCM reason as confidentiality
+  (C1^C2 = P1^P2), extends the self-check to the hub's downlink hub_boot,
+  and prohibits encryption when the epoch start count is unavailable.
+  DOC still 143; flip classification still 155/139/170/27.
 Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """
 import hashlib, hmac as hmac_mod, sys
