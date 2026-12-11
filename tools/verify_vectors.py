@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""AJP1 wire-spec v0.4.17 test vectors -- independent reproduction.
+r"""AJP1 wire-spec v0.4.18 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V13 reproduce byte-for-byte
@@ -102,6 +102,10 @@ Changes vs v0.4.3 (v4 script):
   prohibited), rewrites the (a) GCM reason as confidentiality
   (C1^C2 = P1^P2), extends the self-check to the hub's downlink hub_boot,
   and prohibits encryption when the epoch start count is unavailable.
+- v0.4.18: no vector changed; W§4.1 extends the self-check to the relay
+  (relay_boot, uplink outer Relay frames only), scopes the hub-side (b)
+  stop-sending to the affected device, and tightens the Rekey timing
+  wording to "before boot reaches the epoch start boot again".
   DOC still 143; flip classification still 155/139/170/27.
 Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """
