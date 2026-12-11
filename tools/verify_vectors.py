@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""AJP1 wire-spec v0.4.20 test vectors -- independent reproduction.
+r"""AJP1 wire-spec v0.4.21 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V13 reproduce byte-for-byte
@@ -115,6 +115,11 @@ Changes vs v0.4.3 (v4 script):
   rule with the §4.1 state details (guard anchor, last_relay_boot mandatory
   persistence, wrapped cleared on epoch change, failure branch) and the
   second-wrap rejection is count-and-report only (no 0x08 directed recovery).
+- v0.4.21: no vector changed; W§11.2 closes the failure-branch gap for
+  post-wrap high boot frames (wrapped=1 and observed >= 0xFF00 are always
+  rejected, baseline not updated, no new window) and clarifies the
+  second-wrap rejection as gateway-internal counting + family-side alarm
+  (no gateway event 32).
   DOC still 143; flip classification still 155/139/170/27.
 Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """
