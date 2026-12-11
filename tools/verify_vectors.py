@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""AJP1 wire-spec v0.4.18 test vectors -- independent reproduction.
+r"""AJP1 wire-spec v0.4.19 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V13 reproduce byte-for-byte
@@ -106,6 +106,11 @@ Changes vs v0.4.3 (v4 script):
   (relay_boot, uplink outer Relay frames only), scopes the hub-side (b)
   stop-sending to the affected device, and tightens the Rekey timing
   wording to "before boot reaches the epoch start boot again".
+- v0.4.19: no vector changed; W§4.1 disambiguates 16-bit vs 32-bit in the
+  self-check mapping (frame-header 16-bit boot values; wraps from 32-bit
+  counters); W§11.2 adds the relay outer receiver-side wraparound rule
+  (last_relay_boot baseline, wrapped flag) and the outer bit5 now carries
+  the outer sender's own wrap state.
   DOC still 143; flip classification still 155/139/170/27.
 Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """
