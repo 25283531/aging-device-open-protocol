@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""AJP1 wire-spec v0.4.21 test vectors -- independent reproduction.
+r"""AJP1 wire-spec v0.4.22 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V13 reproduce byte-for-byte
@@ -120,6 +120,10 @@ Changes vs v0.4.3 (v4 script):
   rejected, baseline not updated, no new window) and clarifies the
   second-wrap rejection as gateway-internal counting + family-side alarm
   (no gateway event 32).
+- v0.4.22: no vector changed; W§11.2 pins down the second-wrap reporting
+  channel: gateway-local sound+light + app push, no MQTT event and no
+  gateway event 32 (event 30 is device_revoked and 31 is
+  pair_attempt_blocked, neither fits).
   DOC still 143; flip classification still 155/139/170/27.
 Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """

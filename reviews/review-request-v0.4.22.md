@@ -1,0 +1,16 @@
+AJP1-LC/1 | MSG:REVIEW-REQ | DOC:W=v0.4.22 M=v0.3.23 | TS=2026-12-12
+FMT: https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/reviews/llm-compact-v1.md
+DOC: W=https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/wire/ajp1-wire-v0.4.22.md
+DOC: M=https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/protocol/ajp1-main-v0.3.23.md
+DOC: T=https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/tools/verify_vectors.py
+DOC: F=https://raw.githubusercontent.com/25283531/aging-device-open-protocol/master/tools/flip_test.py
+SCOPE: DELTA v0.4.22 (only the items below; do not re-review unchanged text)
+CTX:
++ P1 FIX (DeepSeek P1-1, v0.4.21): the second-wrap rejection sentence "仅网关内部计数并上送家人侧告警（不发网关事件 32…）" left the "家人侧告警" channel undefined. The spec's only gateway-to-family notifications are events 30–32 (published by the gateway directly to MQTT/HA, not over the air), and the sentence explicitly excludes event 32; "上送" implies a defined uplink path, but the text did not say which event number it uses, or whether it goes through gateway-local sound/light + app banner (producing no MQTT event). Two implementers would build different things; the branch is practically unreachable (2×65536 boots and the send-side self-check stops sending first), so it was filed as P1, deferrable to a post-freeze erratum. v0.4.22 pins it down with the reviewer's option A: "仅网关内部计数并通过网关本地声光 + APP 推送告警家人（不产生 MQTT 事件、不发网关事件 32，避免与「设备需重配对」混淆；…不走 `0x08` 定向恢复）". Event 30/31 reuse was rejected (30 is device_revoked, 31 is pair_attempt_blocked; neither fits a relay second wrap).
++ M live refs unified to v0.4.22 (32 occurrences / 27 lines = 30 live refs + 2 changelog sync targets; five historical mentions of v0.4.21 kept: header review target + v0.3.22 changelog line's review target + v0.3.22 changelog sync target + v0.3.23 changelog line's review target + the sixteen-records list entry; sixteen revision records keep their old numbers).
++ NO VECTOR CHANGED and NO TOOL EXECUTION-LOGIC CHANGED in v0.4.22: W§15.1/15.3/15.5/15.7 (V1/V3/V5/V7) and W§15.14 (V13) are byte-identical to v0.4.21; only §11.2 changed (plus version labels). The two tool SHAs differ from v0.4.21 (T 641080d -> d73bd6a, F 4bea9a4 -> 9de1caf) ONLY because their docstrings changed (version label + history entry); the execution logic is identical. DOC still 143; flip classification still 155/139/170/27.
+ASK: VOTE FREEZE? Y/N | P0[] P1[] | VEC V1..V13 OK/FAIL
+RUN: python3 tools/verify_vectors.py AND python3 tools/flip_test.py; report the exact output lines (VEC was NOT RUN in the last thirteen rounds on the ChatGPT side -- do not vote without running them; if your environment cannot fetch the repo, say so explicitly instead of marking VEC OK).
+FLAG: Second-wrap reporting channel. Confirm the second-wrap rejection is now gateway-internal counting + gateway-local sound/light + app push only, producing no MQTT event and no gateway event 32, and that event 30/31 reuse is correctly excluded.
+FLAG: No vector change. Confirm W§15.1/15.3/15.5/15.7 and W§15.14 are byte-identical to v0.4.21, so this delta needs no vector recomputation.
+RULE: reply in AJP1-LC/1; claim->locator; hex UPPER no spaces; lengths in B
