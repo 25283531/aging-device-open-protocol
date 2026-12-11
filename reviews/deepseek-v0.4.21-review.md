@@ -1,0 +1,11 @@
+AJP1-LC/1 | MSG:REVIEW-RESP | DOC:W=v0.4.21 M=v0.3.22 | TS=2026-12-12
+VERDICT: PASS
+P0: NONE
+P1-1: [W§11.2 第二次回绕拒绝句「仅网关内部计数并上送家人侧告警（不发网关事件 32…）」] 「家人侧告警」的通道未定义。本规范里网关→家人侧的通知只有事件 30–32（由网关直接发布到 MQTT/HA，不上空口），本句又明确排除事件 32；「上送」隐含一条已定义的上行路径，但正文没有说它走哪个事件号、还是走网关本地声光/APP 横幅（不产生 MQTT 事件）。两个实现者会做出不同东西，而这个分支实际不可达（2×65536 次启动且发送侧自检先停发），故按 P1、可留冻结后勘误。 | FIX: 二选一写死——「网关本地声光 + APP 推送，不产生 MQTT 事件」或「复用事件 30/31 并带 `relay_node_id` + `observed_relay_boot`」；若维持现状，把「上送」改成「在网关本地告警（不产生事件）」。 | EV: §11.2 该句；§8.3「网关生成事件 30–32…由网关直接发布到 MQTT/HA」；§4.1「上送 `device_needs_repair` 事件（事件 32）给家属」。
+VEC: V1 OK | V2 OK | V3 OK | V4 OK(T) | V5 OK | V6 OK(T) | V7 OK | V8 OK | V9 OK | V10 OK | V11 OK | V12 OK | V13 OK
+RUN: `python3 tools/verify_vectors.py` → `ALL V1-V13 LITERAL ASSERTIONS PASSED (spec bytes are pinned; flip any published byte and this run fails)`；`DOC EXTRACTION OK: 143 published values match the .md text (edit the doc and this run fails)`；exit 0（VEC_EXIT=0）。
+RUN: `python3 tools/flip_test.py` → `lines with >=8 hex: 155`；`label:HEX lines: 139, of which any string exit 0: []`；`non-label lines: 16 = all-strings-exit-0: 13 + some-string-exit-1: 3`；`total hex strings flipped: 170, uncaught (exit 0): 27`；`doc restored identical (bytes)`；`classification matches section 16`；exit 0（FLIP_EXIT=0）。两组均为本机实跑。
+FLAG: 回绕后高 `boot` 帧拒绝 CONFIRM。§11.2 已补「`wrapped = 1` 时，`observed_relay_boot ≥ 0xFF00` 的帧一律拒绝、不更新 `last_relay_boot`、不得新建该世代窗口（中继侧无 `0x08` 通道，静默丢弃 + 计数）」，并给出理由（回绕前世代延迟帧数值大于回绕后基线，不得当新世代接受）与设备侧等价句的对照。「一律」是必要形式：若只约束「`observed < last` 的回绕候选帧」，v0.4.20 P1-1 那条 `0xFF20 > last=0x0100` 的前跳仍会被接受。已知代价是回绕后第二圈 `[0xFF00, 起始 relay_boot)` 的合法新世代（起始 `0xFF05` 时为 5 个）也会被拒，属 fail-closed 且被 `relay_boot ≥ 0xFF00` 的预防性 Rekey 覆盖，可接受；若想回收这几代，可把边界收紧为 `≥ 起始 relay_boot`（仍能挡住 `0xFF20`），非必须。
+FLAG: 第二次回绕上报 CONFIRM。已改为「拒绝该帧、仅网关内部计数并上送家人侧告警（不发网关事件 32，避免与「设备需重配对」混淆；…不走 `0x08` 定向恢复），不得二次重建」，v0.4.19 NOTE 的未定义恢复路径与 v0.4.20 Q 的事件号问题均已被明确排除；通道细节见 P1-1。
+FLAG: 无向量改动 CONFIRM。§15 整块 28490 B 与 v0.4.20 字节相同；§15.1 715 B、§15.3 1215 B、§15.5 860 B、§15.7 2111 B、§15.14 1769 B 逐节 identical；DOC 仍 143，翻转分类仍 155/139/16/170/27。两个工具与 v0.4.20 的差异仅为 docstring/注释；正文改动只有 §11.2 与版本标签（L154 只加历史串一项）。
+NOTE: 方法：自建 `verify_v0421_indep.py`（V9 比对对象 v0.4.20）73 条断言全过、exit 0；§15 未动故未重复手工复算帧；M 中 `v0.4.21` 为 32 次 / 27 行（与 CTX 一致）。
