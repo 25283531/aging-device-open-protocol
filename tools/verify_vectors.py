@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""AJP1 wire-spec v0.4.19 test vectors -- independent reproduction.
+r"""AJP1 wire-spec v0.4.20 test vectors -- independent reproduction.
 
 Usage:  pip install cbor2 cryptography
         python3 tools/verify_vectors.py   # exit 0 = V1-V13 reproduce byte-for-byte
@@ -111,6 +111,10 @@ Changes vs v0.4.3 (v4 script):
   counters); W§11.2 adds the relay outer receiver-side wraparound rule
   (last_relay_boot baseline, wrapped flag) and the outer bit5 now carries
   the outer sender's own wrap state.
+- v0.4.20: no vector changed; W§11.2 completes the relay outer wraparound
+  rule with the §4.1 state details (guard anchor, last_relay_boot mandatory
+  persistence, wrapped cleared on epoch change, failure branch) and the
+  second-wrap rejection is count-and-report only (no 0x08 directed recovery).
   DOC still 143; flip classification still 155/139/170/27.
 Vectors 1, 3, 5, 7 are unchanged from v0.4.3 and are re-verified here.
 """
